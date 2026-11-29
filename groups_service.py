@@ -160,6 +160,22 @@ def delete_group(group_id: str, user_id: str) -> None:
         notifier.notify_user(m, i18n.L('Группу «{0}» удалили. Её задачи остались у вас.', name))
 
 
+def by_telegram_chat(chat_id: int) -> Optional[dict]:
+    """Группа, привязанная к чату Telegram (миграция 019). Нет привязки или миграции — None."""
+    try:
+        rows = supabase.table(GROUPS).select("*").eq("telegram_chat_id", int(chat_id)).execute().data
+    except Exception as exc:  # до миграции 019
+        logger.warning("Привязка чатов недоступна: %s", type(exc).__name__)
+        return None
+    return rows[0] if rows else None
+
+
+def bind_telegram_chat(group_id: str, owner_id: str, chat_id: Optional[int]) -> None:
+    """Привязать чат Telegram к группе (None — отвязать). Только создатель; у группы один чат."""
+    _owned(group_id, owner_id)
+    supabase.table(GROUPS).update({"telegram_chat_id": chat_id}).eq("id", group_id).eq("owner_id", owner_id).execute()
+
+
 def preview(token: str, user_id: str) -> tuple[Optional[dict], str]:
     """Человек открыл ссылку на группу: (группа | None, текст для бота)."""
     rows = supabase.table(GROUPS).select("*").eq("invite_token", (token or "")[:32]).execute().data

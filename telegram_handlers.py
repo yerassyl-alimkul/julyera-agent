@@ -31,6 +31,7 @@ from models import TaskCreate
 import categories_service
 import comments_service
 import digest_service
+import group_capture
 import money_service
 import task_service
 import users_service
@@ -181,7 +182,8 @@ def _known_user(update: Update) -> dict | None:
     user = _user_from(update.effective_user)
     if user and user.get("blocked"):  # владелец отключил доступ (migration 016) — для бота его «нет»
         return None
-    if user and update.effective_chat:
+    # Запоминаем только личный чат (в нём chat_id равен Telegram-id отправителя), группу — никогда.
+    if user and update.effective_chat and update.effective_chat.id == update.effective_user.id:
         users_service.link_chat(update.effective_chat.id, user["id"])
     return user
 
@@ -1305,35 +1307,50 @@ async def help_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await globals()[action](fake, context)
 
 
+def private_only(callback):
+    """Кнопки личных сообщений не выполняются в группе: ответ показал бы личные данные всем."""
+    async def wrapped(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        query = update.callback_query
+        chat = getattr(getattr(query, "message", None), "chat", None)
+        if getattr(chat, "type", "private") != "private":
+            await query.answer()
+            return None
+        return await callback(update, context)
+    return wrapped
+
+
 def register_handlers(app: Application) -> None:
-    """Одинаковый набор обработчиков для webhook (main.py) и локального polling (bot.py)."""
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CommandHandler("list", list_tasks_handler))
-    app.add_handler(CommandHandler("web", web_link))
-    app.add_handler(CommandHandler("categories", categories_handler))
-    app.add_handler(CommandHandler("spent", spent_command))
-    app.add_handler(CommandHandler("income", income_command))
-    app.add_handler(CommandHandler("task", task_command))
-    app.add_handler(CommandHandler("month", month_command))
-    app.add_handler(CommandHandler("last", last_command))
-    app.add_handler(CommandHandler("currency", currency_command))
-    app.add_handler(CommandHandler("today", today_command))
-    app.add_handler(CommandHandler("applepay", applepay_command))
-    app.add_handler(CommandHandler("digest", digest_command))
-    app.add_handler(CommandHandler("remind", remind_command))
-    app.add_handler(CommandHandler("split", split_command))
-    app.add_handler(CommandHandler("save", save_command))
-    app.add_handler(CallbackQueryHandler(group_join_callback, pattern=r"^gj:[yn]:[0-9a-f]{1,32}$"))
-    app.add_handler(CallbackQueryHandler(goal_save_callback, pattern=r"^gs:[0-9a-f-]{36}:-?\d+\.\d{2}$"))
-    app.add_handler(CallbackQueryHandler(split_callback, pattern=r"^sp:[0-9a-f]{8}:(\d+|ok|x)$"))
-    app.add_handler(CommandHandler("backup", backup_command))
-    app.add_handler(CallbackQueryHandler(access_decision, pattern=r"^(approve|deny):\d+(:[a-z]{2})?$"))
-    app.add_handler(CallbackQueryHandler(money_callback, pattern=r"^m:"))
-    app.add_handler(CallbackQueryHandler(help_callback, pattern=r"^h:[a-z]+$"))
-    app.add_handler(CallbackQueryHandler(comment_callback, pattern=r"^(cmt:[0-9a-fA-F-]{36}|cm:[0-9a-f]{8}:(\d+|x))$"))
-    app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL, handle_file))
-    app.add_handler(CallbackQueryHandler(reminder_callback, pattern=r"^(done|snooze|mv1|mv2):[0-9a-fA-F-]{36}$"))
-    app.add_handler(CallbackQueryHandler(digest_move_callback, pattern=r"^dmove:\d{4}-\d{2}-\d{2}$"))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
-    app.add_handler(MessageHandler(filters.VOICE, handle_voice))
+    """Одинаковый набор обработчиков для webhook (main.py) и локального polling (bot.py).
+    Всё личное (задачи, деньги, /web, файлы) работает только в личном чате. В группах — только group_capture."""
+    private = filters.ChatType.PRIVATE
+    group_capture.register(app)
+    app.add_handler(CommandHandler("start", start, filters=private))
+    app.add_handler(CommandHandler("help", help_command, filters=private))
+    app.add_handler(CommandHandler("list", list_tasks_handler, filters=private))
+    app.add_handler(CommandHandler("web", web_link, filters=private))
+    app.add_handler(CommandHandler("categories", categories_handler, filters=private))
+    app.add_handler(CommandHandler("spent", spent_command, filters=private))
+    app.add_handler(CommandHandler("income", income_command, filters=private))
+    app.add_handler(CommandHandler("task", task_command, filters=private))
+    app.add_handler(CommandHandler("month", month_command, filters=private))
+    app.add_handler(CommandHandler("last", last_command, filters=private))
+    app.add_handler(CommandHandler("currency", currency_command, filters=private))
+    app.add_handler(CommandHandler("today", today_command, filters=private))
+    app.add_handler(CommandHandler("applepay", applepay_command, filters=private))
+    app.add_handler(CommandHandler("digest", digest_command, filters=private))
+    app.add_handler(CommandHandler("remind", remind_command, filters=private))
+    app.add_handler(CommandHandler("split", split_command, filters=private))
+    app.add_handler(CommandHandler("save", save_command, filters=private))
+    app.add_handler(CallbackQueryHandler(private_only(group_join_callback), pattern=r"^gj:[yn]:[0-9a-f]{1,32}$"))
+    app.add_handler(CallbackQueryHandler(private_only(goal_save_callback), pattern=r"^gs:[0-9a-f-]{36}:-?\d+\.\d{2}$"))
+    app.add_handler(CallbackQueryHandler(private_only(split_callback), pattern=r"^sp:[0-9a-f]{8}:(\d+|ok|x)$"))
+    app.add_handler(CommandHandler("backup", backup_command, filters=private))
+    app.add_handler(CallbackQueryHandler(private_only(access_decision), pattern=r"^(approve|deny):\d+(:[a-z]{2})?$"))
+    app.add_handler(CallbackQueryHandler(private_only(money_callback), pattern=r"^m:"))
+    app.add_handler(CallbackQueryHandler(private_only(help_callback), pattern=r"^h:[a-z]+$"))
+    app.add_handler(CallbackQueryHandler(private_only(comment_callback), pattern=r"^(cmt:[0-9a-fA-F-]{36}|cm:[0-9a-f]{8}:(\d+|x))$"))
+    app.add_handler(MessageHandler(private & (filters.PHOTO | filters.Document.ALL), handle_file))
+    app.add_handler(CallbackQueryHandler(private_only(reminder_callback), pattern=r"^(done|snooze|mv1|mv2):[0-9a-fA-F-]{36}$"))
+    app.add_handler(CallbackQueryHandler(private_only(digest_move_callback), pattern=r"^dmove:\d{4}-\d{2}-\d{2}$"))
+    app.add_handler(MessageHandler(private & filters.TEXT & ~filters.COMMAND, handle_text))
+    app.add_handler(MessageHandler(private & filters.VOICE, handle_voice))

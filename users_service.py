@@ -81,7 +81,9 @@ def link_chat(chat_id: int, user_id: str) -> None:
 
 def get_chat_ids(user_id: str) -> list[int]:
     result = supabase.table(CHATS_TABLE).select("chat_id").eq("user_id", user_id).execute()
-    return [row["chat_id"] for row in result.data]
+    # Только личные чаты: у групп и каналов chat_id отрицательный. Личные сводки, напоминания и копии туда не идут,
+    # даже если такая строка уже осталась в таблице.
+    return [row["chat_id"] for row in result.data if int(row["chat_id"]) > 0]
 
 
 DEFAULT_TIMEZONE = "Europe/Rome"
