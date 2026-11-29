@@ -38,7 +38,8 @@ def main() -> None:
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
     register_handlers(app)  # те же обработчики, что и в webhook (main.py), включая одобрение доступа
     logger.info("Бот запущен (polling), ждёт сообщений...")
-    app.run_polling(allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY])
+    app.run_polling(allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY,
+                                     Update.BUSINESS_CONNECTION, Update.BUSINESS_MESSAGE])
 
 
 if __name__ == "__main__":

@@ -237,7 +237,7 @@ async def decision(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def register(app: Application) -> None:
-    groups = filters.ChatType.GROUPS
+    groups = filters.ChatType.GROUPS & filters.UpdateType.MESSAGE
     for command, callback in (("bind", bind_command), ("unbind", unbind_command),
                               ("task", task_command), ("tasks", tasks_command)):
         app.add_handler(CommandHandler(command, callback, filters=groups))

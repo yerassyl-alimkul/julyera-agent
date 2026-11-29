@@ -614,3 +614,16 @@ alter table users add constraint users_language_check check (language is null or
 alter table task_groups add column if not exists telegram_chat_id bigint;
 create unique index if not exists task_groups_telegram_chat_idx on task_groups (telegram_chat_id)
   where telegram_chat_id is not null;
+
+-- 020: отлов задач из личных переписок (автоматизация чатов Telegram): по каким чатам человек дал согласие.
+-- Выполнить целиком в Supabase SQL Editor. Повторный запуск безопасен. Только добавляет.
+create table if not exists private_watch (
+  user_id uuid not null references users(id) on delete cascade,
+  chat_id bigint not null,
+  title text,
+  enabled boolean not null default false,
+  group_id uuid references task_groups(id) on delete set null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, chat_id)
+);
+alter table private_watch enable row level security;

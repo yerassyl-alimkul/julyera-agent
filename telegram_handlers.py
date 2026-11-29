@@ -33,6 +33,7 @@ import comments_service
 import digest_service
 import group_capture
 import money_service
+import private_capture
 import task_service
 import users_service
 
@@ -63,6 +64,7 @@ COMMANDS = [
     ("currency", "Валюта по умолчанию: /currency EUR или KZT"),
     ("digest", "Утренняя и вечерняя сводка: /digest on или off"),
     ("split", "Найти задачи в тексте и выбрать, какие добавить"),
+    ("watch", "Задачи из личных чатов: включить или выключить"),
     ("save", "Цели: /save 100 отпуск — отложить, /save — прогресс"),
     ("remind", "Напоминать до задачи: /remind 15, 30, 60 или off"),
     ("backup", "Прислать резервную копию моих данных"),
@@ -127,7 +129,8 @@ HELP_TEXT = (
     "/list — все активные задачи\n"
     "/task текст — записать задачей, даже если в тексте есть сумма\n"
     "/split текст — найти задачи в тексте (заметке, письме) и выбрать, какие добавить\n"
-    "/categories — категории задач\n\n"
+    "/categories — категории задач\n"
+    "/watch — задачи из личных переписок (Telegram → Настройки → Автоматизация чатов)\n\n"
     "💰 Деньги — просто напишите: «кофе 3,5 евро», «получил зарплату 1800 евро»\n"
     "/spent текст, /income текст — точно расход или доход\n"
     "/month — итоги месяца\n"
@@ -1322,7 +1325,10 @@ def private_only(callback):
 def register_handlers(app: Application) -> None:
     """Одинаковый набор обработчиков для webhook (main.py) и локального polling (bot.py).
     Всё личное (задачи, деньги, /web, файлы) работает только в личном чате. В группах — только group_capture."""
-    private = filters.ChatType.PRIVATE
+    # UpdateType.MESSAGE обязателен: без него сюда попали бы и сообщения из подключённых личных переписок
+    # (business_message), и бот отвечал бы прямо собеседнику. Их обрабатывает только private_capture.
+    private = filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE
+    private_capture.register(app)
     group_capture.register(app)
     app.add_handler(CommandHandler("start", start, filters=private))
     app.add_handler(CommandHandler("help", help_command, filters=private))

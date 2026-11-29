@@ -132,7 +132,9 @@ async def lifespan(app: FastAPI):
         if WEBHOOK_BASE_URL:
             webhook_url = f"{WEBHOOK_BASE_URL}/telegram/webhook/{TELEGRAM_BOT_TOKEN}"
             # callback_query нужен для кнопок «Разрешить» / «Отклонить»
-            await telegram_app.bot.set_webhook(webhook_url, allowed_updates=["message", "callback_query"])
+            # business_* — личные переписки, подключённые через автоматизацию чатов (private_capture)
+            await telegram_app.bot.set_webhook(webhook_url, allowed_updates=["message", "callback_query",
+                                                                            "business_connection", "business_message"])
             try:
                 # Кнопка меню в чате с ботом открывает Mini App. Если не получилось —
                 # настроить вручную в BotFather: Bot Settings → Menu Button.
