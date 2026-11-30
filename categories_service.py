@@ -56,6 +56,16 @@ def _clean_color(color: Optional[str]) -> str:
     return value
 
 
+def _clean_emoji(emoji: Optional[str]) -> Optional[str]:
+    """Один эмодзи (составные вроде 👨‍💻 или флага тоже) или пусто. Буквы, цифры и пробелы — 422."""
+    value = (emoji or "").strip()
+    if not value:
+        return None
+    if len(value) > 12 or any(ch.isalnum() or ch.isspace() for ch in value) or max(map(ord, value)) < 0x2000:
+        raise CategoryError(422, tr("Нужен один эмодзи"), "bad_emoji")
+    return value
+
+
 def list_categories(user_id: str) -> list[dict]:
     rows = supabase.table(TABLE).select("*").eq("user_id", user_id).execute().data
     return sorted(rows, key=lambda c: (c.get("sort_order", 0), c.get("created_at") or ""))
@@ -92,15 +102,16 @@ def names(user_id: str) -> list[str]:
     return [c["name"] for c in list_categories(user_id)]
 
 
-def create_category(user_id: str, name: str, color: str) -> dict:
-    name, color = _clean_name(name), _clean_color(color)
+def create_category(user_id: str, name: str, color: str, emoji: Optional[str] = None) -> dict:
+    name, color, emoji = _clean_name(name), _clean_color(color), _clean_emoji(emoji)
     if _find_by_name(user_id, name):
         raise CategoryError(409, tr("Категория с таким названием уже есть"), "duplicate")
     existing = list_categories(user_id)
     order = max((c.get("sort_order", 0) for c in existing), default=-1) + 1
-    result = supabase.table(TABLE).insert(
-        {"user_id": user_id, "name": name, "color": color, "sort_order": order}
-    ).execute()
+    row = {"user_id": user_id, "name": name, "color": color, "sort_order": order}
+    if emoji:
+        row["emoji"] = emoji
+    result = supabase.table(TABLE).insert(row).execute()
     if not result.data:
         raise RuntimeError("Не удалось создать категорию")
     return result.data[0]
@@ -114,12 +125,15 @@ def ensure_default(user_id: str, lang: str = "ru") -> dict:
     return create_category(user_id, DEFAULT_NAMES.get(lang, DEFAULT_NAME), DEFAULT_COLOR)
 
 
-def update_category(category_id: str, user_id: str, name: Optional[str] = None, color: Optional[str] = None) -> dict:
+def update_category(category_id: str, user_id: str, name: Optional[str] = None, color: Optional[str] = None,
+                    emoji: Optional[str] = None) -> dict:
+    """emoji: None — не менять, "" — убрать."""
     current = get_category(category_id, user_id)
     if not current:
         raise CategoryError(404, tr("Категория не найдена"), "not_found")
     if color is not None:
         color = _clean_color(color)
+    new_emoji = _clean_emoji(emoji) if emoji is not None else None
     if name is not None:
         name = _clean_name(name)
         if _find_by_name(user_id, name, exclude_id=category_id):
@@ -129,6 +143,8 @@ def update_category(category_id: str, user_id: str, name: Optional[str] = None, 
             supabase.rpc("rename_category", {"p_user": user_id, "p_id": category_id, "p_name": name}).execute()
     if color is not None and color != current["color"]:
         supabase.table(TABLE).update({"color": color}).eq("id", category_id).eq("user_id", user_id).execute()
+    if emoji is not None and new_emoji != current.get("emoji"):
+        supabase.table(TABLE).update({"emoji": new_emoji}).eq("id", category_id).eq("user_id", user_id).execute()
     return get_category(category_id, user_id)
 
 

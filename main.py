@@ -518,7 +518,7 @@ def category_palette():
 
 @app.post("/categories", status_code=201)
 def create_category(payload: CategoryCreate, user: dict = Depends(current_user)):
-    return categories_service.create_category(user["id"], payload.name, payload.color)
+    return categories_service.create_category(user["id"], payload.name, payload.color, payload.emoji)
 
 
 @app.put("/categories/order")
@@ -527,8 +527,13 @@ def reorder_categories(payload: CategoryOrder, user: dict = Depends(current_user
 
 
 @app.patch("/categories/{category_id}")
-def update_category(category_id: UUID, payload: CategoryUpdate, user: dict = Depends(current_user)):
-    return categories_service.update_category(str(category_id), user["id"], payload.name, payload.color)
+def update_category(category_id: UUID, payload: CategoryUpdate, background: BackgroundTasks,
+                    user: dict = Depends(current_user)):
+    category = categories_service.update_category(str(category_id), user["id"], payload.name, payload.color,
+                                                  payload.emoji)
+    if payload.emoji is not None:  # новый эмодзи — и в названиях событий календаря (фоном)
+        background.add_task(task_service.resync_category, user["id"], category["name"])
+    return category
 
 
 @app.delete("/categories/{category_id}", status_code=204)

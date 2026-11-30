@@ -1,7 +1,7 @@
 """
 Pydantic-модели для валидации входных/выходных данных API.
 """
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import List, Optional, Union
 from uuid import UUID
@@ -47,6 +47,7 @@ class TaskBase(BaseModel):
     is_recurring: bool = False
     recurrence_pattern: Optional[RecurrencePattern] = None
     recurrence_days: Optional[List[int]] = None
+    recurrence_until: Optional[date] = None  # последний день повторов включительно; пусто — без окончания (021)
     tags: List[str] = Field(default_factory=list)
 
 
@@ -84,6 +85,7 @@ class TaskUpdate(BaseModel):
     is_recurring: Optional[bool] = None
     recurrence_pattern: Optional[RecurrencePattern] = None
     recurrence_days: Optional[List[int]] = None
+    recurrence_until: Optional[date] = None
     tags: Optional[List[str]] = None
 
 
@@ -141,12 +143,14 @@ class CategoryCreate(BaseModel):
     """Тело POST /categories. Длину названия и цвет из палитры проверяет categories_service."""
     name: str
     color: str
+    emoji: Optional[str] = None
 
 
 class CategoryUpdate(BaseModel):
     """Тело PATCH /categories/{id}: новое название и/или цвет."""
     name: Optional[str] = None
     color: Optional[str] = None
+    emoji: Optional[str] = None  # "" — убрать эмодзи
 
 
 class CategoryOrder(BaseModel):

@@ -179,6 +179,10 @@ def _apply_event(task: dict, event: dict, user_id: str, tz: str) -> bool:
     changes = {"gcal_updated": updated}
     if seen or task.get("gcal_imported"):
         title = _title(event, julyera_made=not task.get("gcal_imported"))
+        if not task.get("gcal_imported"):  # свой эмодзи категории — не часть названия задачи
+            emoji = gcal.category_emoji(user_id, task.get("category"))
+            if emoji and title.startswith(emoji):
+                title = title[len(emoji):].strip() or title
         if title != task.get("task"):
             changes["task"] = title
         deadline, all_day = event_deadline(event, tz)
@@ -259,6 +263,9 @@ def sync_user(user_id: str, now_utc: Optional[datetime] = None) -> Optional[dict
         if task:
             stats["updated"] += _apply_event(task, ev, user_id, tz)
             continue
+        series = linked.get(gcal.series_of(ev["id"]) or "")
+        if series and not series.get("gcal_imported"):
+            seen_ids.add(series["google_event_id"])  # повторение серии JulYera: сама серия на месте
         if ev.get("eventType") in SKIP_TYPES or _declined(ev) or is_julyera_event(ev):
             continue
         deadline, all_day = event_deadline(ev, tz)

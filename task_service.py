@@ -23,7 +23,7 @@ from models import Status, TaskCreate, TaskUpdate
 logger = logging.getLogger(__name__)
 TABLE = "tasks"
 NULLABLE_FIELDS = {"deadline", "ends_at", "note", "source", "recurrence_pattern", "recurrence_days", "location",
-                   "folder_id"}
+                   "recurrence_until", "folder_id"}
 # Повторения одного события Google Calendar связаны: эти поля, изменённые у одного, меняются у всех незакрытых.
 # Время, статус и удаление — только у самого повторения (как «только это событие» в Google).
 SERIES_FIELDS = ("task", "category", "priority", "note")
@@ -120,6 +120,29 @@ def _normalize_recurrence(data: dict, deadline_value) -> None:
         data["recurrence_days"] = None
 
 
+def _check_until(data: dict, current: Optional[dict] = None) -> None:
+    """«Повторять до» (migration 021): только у повторяющейся задачи и не раньше её дня, иначе 422.
+    Выключили повтор — дата окончания снимается. Колонку трогаем, только когда есть что записать."""
+    current = current or {}
+    pattern = data["recurrence_pattern"] if "recurrence_pattern" in data else current.get("recurrence_pattern")
+    if not pattern:
+        if current.get("recurrence_until"):
+            data["recurrence_until"] = None
+        else:
+            data.pop("recurrence_until", None)
+        return
+    until = data.get("recurrence_until")
+    if not until and not current.get("recurrence_until"):
+        data.pop("recurrence_until", None)  # нечего менять (до миграции 021 колонки может не быть)
+        return
+    # прежнюю дату не перепроверяем: последний повтор можно перенести и позже окончания серии
+    if not until or str(until) == str(current.get("recurrence_until")):
+        return
+    start = _dt(data["deadline"] if "deadline" in data else current.get("deadline"))
+    if start and date.fromisoformat(str(until)) < start.date():
+        raise CategoryError(422, tr("Дата окончания повтора раньше самой задачи"), "bad_until")
+
+
 def _next_deadline(current: Optional[datetime], pattern: Optional[str], days: Optional[list] = None,
                    user_id: Optional[str] = None) -> Optional[datetime]:
     today = None
@@ -182,6 +205,9 @@ def create_task(payload: TaskCreate, user_id: str) -> dict:
     if not data["location"]:
         data.pop("location")  # колонку пишем, только когда место есть
     _normalize_recurrence(data, data.get("deadline"))
+    _check_until(data)
+    if not data.get("recurrence_until"):
+        data.pop("recurrence_until", None)
     _normalize_ends(data)
     result = supabase.table(TABLE).insert(data).execute()
     if not result.data:
@@ -215,8 +241,18 @@ def _parsed_tasks(raw_text: str, user_id: str, source_hint: Optional[str] = None
         if default_date and not raw.get("deadline"):
             raw["deadline"] = f"{default_date}T23:59:00"  # модель не поставила дату — значит, на открытый день
         try:
-            created.append(TaskCreate(**raw))
+            item = TaskCreate(**raw)
+            until = item.recurrence_until
+            if until and (not item.recurrence_pattern or (item.deadline and until < item.deadline.date())):
+                item = item.model_copy(update={"recurrence_until": None})  # модель ошиблась с датой окончания
+            created.append(item)
         except Exception:
+            if raw.get("recurrence_until"):  # непонятная дата окончания не должна терять всю задачу
+                try:
+                    created.append(TaskCreate(**{**raw, "recurrence_until": None}))
+                except Exception:
+                    pass
+                continue
             # Пропускаем некорректный элемент от LLM, не роняем остальные
             continue
     return created
@@ -230,7 +266,7 @@ def create_tasks_from_text(raw_text: str, user_id: str, source_hint: Optional[st
     tasks = _parsed_tasks(raw_text, user_id, source_hint, default_date)
     if group_id:
         tasks = [t.model_copy(update={"group_id": group_id, "is_recurring": False, "recurrence_pattern": None,
-                                      "recurrence_days": None}) for t in tasks]
+                                      "recurrence_days": None, "recurrence_until": None}) for t in tasks]
     if folder_id:
         tasks = [t.model_copy(update={"folder_id": folder_id}) for t in tasks]
     return [create_task(t, user_id) for t in tasks]
@@ -317,6 +353,7 @@ def update_task(task_id: str, payload: TaskUpdate, user_id: str, propagate: bool
         if "recurrence_pattern" not in update_data:
             update_data["recurrence_pattern"] = current.get("recurrence_pattern")
         _normalize_recurrence(update_data, update_data.get("deadline", current.get("deadline")))
+    _check_until(update_data, current)
     _normalize_ends(update_data, current)
     update_data["updated_at"] = datetime.utcnow().isoformat()
 
@@ -347,7 +384,7 @@ def update_task(task_id: str, payload: TaskUpdate, user_id: str, propagate: bool
             money_service.pay_from_task(current, user_id)
         except Exception as exc:
             logger.warning("Платёж по задаче %s не записан: %s", task_id, type(exc).__name__)
-    if became_done and current.get("is_recurring"):
+    if became_done and current.get("is_recurring") and current.get("status") != Status.done.value:
         next_deadline = _next_deadline(
             current.get("deadline") and datetime.fromisoformat(current["deadline"]),
             current.get("recurrence_pattern"), current.get("recurrence_days"), user_id,
@@ -368,8 +405,21 @@ def update_task(task_id: str, payload: TaskUpdate, user_id: str, propagate: bool
             "recurrence_days": current.get("recurrence_days"),
             "tags": current.get("tags") or [],
         }
-        inserted = supabase.table(TABLE).insert(new_task).execute()
-        if inserted.data:
+        until = current.get("recurrence_until")
+        if until:
+            new_task["recurrence_until"] = str(until)
+        # дошли до даты окончания — серия закончилась, следующей задачи нет
+        inserted = None
+        if not (until and next_deadline and next_deadline.date() > date.fromisoformat(str(until))):
+            inserted = supabase.table(TABLE).insert(new_task).execute()
+        # Серию дальше несёт копия (или она закончилась). Закрытая задача становится обычной: если вернуть её
+        # из архива, не появится второй повтор и вторая серия событий в календаре.
+        once = {"is_recurring": False, "recurrence_pattern": None, "recurrence_days": None}
+        if until:
+            once["recurrence_until"] = None
+        done_row = supabase.table(TABLE).update(once).eq("id", task_id).eq("user_id", user_id).execute()
+        updated = done_row.data[0] if done_row.data else updated
+        if inserted and inserted.data:
             _sync_google_upsert(inserted.data[0], user_id)
 
     # Синхронизация с Google Calendar: закрыли задачу — убираем событие из
@@ -385,6 +435,15 @@ def update_task(task_id: str, payload: TaskUpdate, user_id: str, propagate: bool
         updated = _sync_google_clear(updated, user_id)
 
     return updated
+
+
+def resync_category(user_id: str, name: str) -> None:
+    """Сменили эмодзи категории — обновить названия событий её незакрытых задач в Google Calendar.
+    События, созданные в самом Google, не трогаем."""
+    rows = supabase.table(TABLE).select("*").eq("user_id", user_id).eq("category", name).execute().data
+    for row in rows:
+        if row.get("status") != Status.done.value and row.get("google_event_id") and not row.get("gcal_imported"):
+            _sync_google_upsert(row, user_id)
 
 
 def series_tasks(user_id: str, series_id: str) -> list[dict]:

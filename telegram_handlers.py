@@ -13,12 +13,13 @@ task_service — без HTTP-круга внутри процесса.
 """
 from i18n import tr
 import i18n
+import calendar
 import re
 import secrets
 import logging
 import os
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from types import SimpleNamespace
 
@@ -27,7 +28,7 @@ from telegram import (BotCommand, ForceReply, InlineKeyboardButton, InlineKeyboa
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from groq_client import transcribe_audio
-from models import TaskCreate
+from models import TaskCreate, TaskUpdate
 import categories_service
 import comments_service
 import digest_service
@@ -372,6 +373,7 @@ async def _record_tasks(update: Update, user: dict, text: str) -> None:
 
     lines = [tr("Добавил:")] + [_format_task_line(t) for t in tasks]
     await update.message.reply_text("\n".join(lines), reply_markup=_comment_buttons(tasks))
+    await _ask_repeat_until(update.message, tasks)
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -456,6 +458,7 @@ async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     lines = [tr('🎙 Расслышал: «{0}»', recognized_text), tr("Добавил:")] + [_format_task_line(t) for t in tasks]
     await update.message.reply_text("\n".join(lines), reply_markup=_comment_buttons(tasks))
+    await _ask_repeat_until(update.message, tasks)
 
 
 # ---------------------------------------------------------------- деньги
@@ -995,6 +998,7 @@ async def split_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
                 logger.warning("/split: задача не создана: %s", type(exc).__name__)
         lines = [tr("Добавил:")] + [_format_task_line(t) for t in created]
         await query.edit_message_text("\n".join(lines) if created else tr("Не получилось добавить задачи."))
+        await _ask_repeat_until(query.message, created)
         return
     try:
         i = int(choice)
@@ -1125,6 +1129,58 @@ _TASK_ID_RE = re.compile(r"^(?:done|snooze|mv1|mv2|cmt):([0-9a-fA-F-]{36})$")
 _prompt_targets: dict[tuple[int, int], str] = {}
 _pending_comments: dict[str, dict] = {}   # «К какой задаче?»: токен → что прикрепить и среди чего выбирать
 PENDING_TTL = 15 * 60
+
+
+def _add_months(day: date, months: int) -> date:
+    y, m = divmod(day.month - 1 + months, 12)
+    return date(day.year + y, m + 1, min(day.day, calendar.monthrange(day.year + y, m + 1)[1]))
+
+
+def _until_for(code: str, start: date) -> date:
+    if code == "2w":
+        return start + timedelta(days=13)
+    if code == "y":
+        return date(start.year, 12, 31)
+    return _add_months(start, int(code[0])) - timedelta(days=1)
+
+
+async def _ask_repeat_until(message, tasks: list[dict]) -> None:
+    """Повторяющаяся задача без даты окончания — сразу спрашиваем, до какого числа повторять."""
+    for t in [t for t in tasks if t.get("is_recurring") and t.get("deadline") and not t.get("recurrence_until")][:3]:
+        button = lambda label, code: InlineKeyboardButton(label, callback_data=f"ru:{code}:{t['id']}")
+        await message.reply_text(
+            tr("↻ «{0}» повторяется. До какого числа?\nДругую дату можно выбрать в приложении: «Изменить» → «Повторять до».",
+               _short(t["task"], 60)),
+            reply_markup=InlineKeyboardMarkup([
+                [button(tr("2 недели"), "2w"), button(tr("1 месяц"), "1m"), button(tr("3 месяца"), "3m")],
+                [button(tr("До конца года"), "y"), button(tr("Без окончания"), "no")]]))
+
+
+async def repeat_until_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Кнопки «до какого числа повторять» (ru:<срок>:<id задачи>)."""
+    query = update.callback_query
+    user = _user_from(query.from_user)
+    if not user or user.get("blocked"):
+        await query.answer(tr(NO_ACCESS_TEXT), show_alert=True)
+        return
+    _, code, task_id = query.data.split(":", 2)
+    task = task_service.get_task(task_id, user["id"])
+    if not task or not task.get("is_recurring") or not task.get("deadline") or task.get("status") == "Done":
+        await query.answer(tr("Задача уже изменилась — откройте её в приложении"), show_alert=True)
+        return
+    if code == "no":
+        until, text = None, tr("↻ «{0}» — повторяется без окончания", _short(task["task"], 60))
+    else:
+        until = _until_for(code, datetime.fromisoformat(task["deadline"]).date())
+        text = tr("↻ «{0}» — повторяется до {1}", _short(task["task"], 60), until.strftime("%d.%m.%Y"))
+    try:
+        task_service.update_task(task_id, TaskUpdate(recurrence_until=until), user["id"])
+    except Exception:
+        logger.exception("Дата окончания повтора не сохранена")
+        await query.answer(tr("Не получилось сохранить, попробуйте ещё раз"), show_alert=True)
+        return
+    await query.answer()
+    await query.edit_message_text(text)
 
 
 def _comment_buttons(tasks: list[dict]):
@@ -1351,6 +1407,8 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(private_only(goal_save_callback), pattern=r"^gs:[0-9a-f-]{36}:-?\d+\.\d{2}$"))
     app.add_handler(CallbackQueryHandler(private_only(split_callback), pattern=r"^sp:[0-9a-f]{8}:(\d+|ok|x)$"))
     app.add_handler(CommandHandler("backup", backup_command, filters=private))
+    app.add_handler(CallbackQueryHandler(private_only(repeat_until_callback),
+                                         pattern=r"^ru:(2w|1m|3m|y|no):[0-9a-fA-F-]{36}$"))
     app.add_handler(CallbackQueryHandler(private_only(access_decision), pattern=r"^(approve|deny):\d+(:[a-z]{2})?$"))
     app.add_handler(CallbackQueryHandler(private_only(money_callback), pattern=r"^m:"))
     app.add_handler(CallbackQueryHandler(private_only(help_callback), pattern=r"^h:[a-z]+$"))

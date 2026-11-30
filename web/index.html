@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="JulYera" />
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="i18n.js?v=5"></script>
+<script src="i18n.js?v=6"></script>
 <script>
 // Тема ставится до отрисовки, иначе тёмная тема мигнёт светлой. «Авто» повторяет Telegram (в Mini App)
 // или систему (браузер, иконка на экране Домой); выбор в меню хранится в localStorage.
@@ -1702,6 +1702,25 @@ applyTheme();
     border: 1.5px solid var(--ink);
     background: var(--chip-color);
   }
+  .repeat-until { display: flex; flex-direction: column; gap: var(--gap-s); }
+  .repeat-until[hidden] { display: none; }
+  .cat-emoji {
+    width: var(--touch);
+    height: var(--touch);
+    flex: 0 0 auto;
+    padding: 0;
+    text-align: center;
+    border: 1.5px dashed var(--dashed);
+    border-radius: var(--radius-btn);
+    background: transparent;
+    font-size: 20px;
+    outline: none;
+  }
+  .cat-emoji:focus { border-color: var(--ink); background: var(--bg); }
+  .cat-limit .cat-emoji { width: var(--touch); height: var(--touch); padding: 0; font-size: 20px; }
+  .cat-swatch-btn.has-emoji .swatch { display: flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1; }
+  .task-row.ghost, .compact-row.ghost { opacity: 0.72; }
+  .ghost-mark { display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--ink-meta); }
   .cat-name {
     flex: 1;
     min-width: 0;
@@ -2249,6 +2268,11 @@ applyTheme();
         <div class="chip-group" id="newRepeat" role="group" aria-labelledby="newRepeatLabel"></div>
         <div class="weekday-chips" id="newRepeatDays" role="group" aria-label="Дни недели" hidden></div>
         <p class="form-hint repeat-hint" id="newRepeatHint" hidden></p>
+        <div class="repeat-until" id="newUntilBox" hidden>
+          <h3 class="form-label" id="newUntilLabel">Повторять до</h3>
+          <div class="chip-group" id="newUntilChips" role="group" aria-labelledby="newUntilLabel"></div>
+          <input class="field field-date" id="newUntil" type="date" aria-label="Повторять до">
+        </div>
       </section>
     </div>
     <section class="form-section new-comment">
@@ -2307,11 +2331,30 @@ applyTheme();
     <section class="form-section" style="padding-top: var(--gap-section);">
       <label class="form-label" for="catNewName">Новая категория</label>
       <input class="field" id="catNewName" type="text" maxlength="30" autocomplete="off" placeholder="Название">
+      <input class="field" id="catNewEmoji" type="text" maxlength="16" autocomplete="off" placeholder="Эмодзи (по желанию)" aria-label="Эмодзи новой категории">
       <div class="palette" id="catNewPalette" role="radiogroup" aria-label="Цвет новой категории"></div>
     </section>
   </div>
   <div class="sheet-footer">
     <button class="btn-primary" id="catAdd">Добавить категорию</button>
+  </div>
+</div>
+
+<!-- «До какого числа повторять?» — сразу после создания повторяющейся задачи -->
+<div class="sheet" id="untilSheet" role="dialog" aria-modal="true" aria-labelledby="untilTitle" hidden>
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <button class="tb-btn" id="untilClose" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <h2 class="t-modal-title" id="untilTitle">До какого числа повторять?</h2>
+    </div>
+    <p class="form-hint" id="untilTask" data-noi18n></p>
+    <section class="form-section repeat-until">
+      <div class="chip-group" id="askUntilChips" role="group" aria-labelledby="untilTitle"></div>
+      <input class="field field-date" id="askUntil" type="date" aria-label="Повторять до">
+    </section>
+  </div>
+  <div class="sheet-footer">
+    <button class="btn-primary" id="untilSave">Сохранить</button>
   </div>
 </div>
 
@@ -2757,6 +2800,11 @@ applyTheme();
         <div class="chip-group" id="editRepeat" role="group" aria-labelledby="editRepeatLabel"></div>
         <div class="weekday-chips" id="editRepeatDays" role="group" aria-label="Дни недели" hidden></div>
         <p class="form-hint repeat-hint" id="editRepeatHint" hidden></p>
+        <div class="repeat-until" id="editUntilBox" hidden>
+          <h3 class="form-label" id="editUntilLabel">Повторять до</h3>
+          <div class="chip-group" id="editUntilChips" role="group" aria-labelledby="editUntilLabel"></div>
+          <input class="field field-date" id="editUntil" type="date" aria-label="Повторять до">
+        </div>
       </section>
       <section class="form-section" style="gap: 6px;">
         <div class="form-section-head">
@@ -3048,6 +3096,12 @@ function categoryNames() {
 function categoryColor(name) {
   const found = allCategories.find(c => c.name === name);
   return found ? found.color : null;
+}
+
+// «💼 Work»: эмодзи категории (задаётся в «Категориях») перед названием.
+function catLabel(name) {
+  const found = allCategories.find(c => c.name === name);
+  return found && found.emoji ? `${found.emoji} ${name}` : name;
 }
 
 // Закрашивает строку цветом её категории (неизвестная категория — белым фоном).
@@ -3640,10 +3694,10 @@ function taskRowEl(task, mode) {
   } else {
     time.textContent = timeRange(task);
   }
-  const rest = [task.category];
+  const rest = [catLabel(task.category)];
   if (task.shared) {   // задача группы: категория — название группы, значок вместо повтора
     const gname = task.shared.group ? task.shared.group.name : null;
-    if (gname && task.category === gname) rest[0] = `👥 ${gname}`;
+    if (gname && task.category === gname) rest[0] = `👥 ${catLabel(gname)}`;
     else rest.push(`👥 ${gname || t('общая')}`);
     if (!task.shared.tick_all && task.shared.total > 1) rest.push(t("{0} из {1} готово", task.shared.done, task.shared.total));
   }
@@ -3857,6 +3911,9 @@ function renderMain() {
   openSwipe = null;
 
   const { today, groups } = groupActiveTasks();
+  Object.entries(repeatGhosts(stripGhostEnd(today))).forEach(([key, ghosts]) => {
+    groups.byDay[key] = [...(groups.byDay[key] || []), ...ghosts].sort(byDeadline);
+  });
   const dayKeys = stripDayKeys(today, groups.byDay);
 
   // Выбранный день мог исчезнуть (например, все просроченные закрыли) — вернуться к сегодня.
@@ -3930,7 +3987,7 @@ function renderMain() {
     empty.textContent = 'На этот день задач нет';
     list.appendChild(empty);
   } else {
-    tasks.forEach(t => list.appendChild(taskRowEl(t, mode)));
+    tasks.forEach(t => list.appendChild(t.ghostDay ? ghostRowEl(t) : taskRowEl(t, mode)));
   }
 
   if (focusKey) {
@@ -4055,7 +4112,7 @@ function renderArchive() {
     const dt = task.deadline && parseNaiveDeadline(task.deadline);
     when.textContent = dt ? `${dt.getDate()} ${MONTH_SHORT[dt.getMonth()]} · ${timeOf(task.deadline)}` : 'Без срока';
     const cat = document.createElement('span');
-    cat.textContent = task.category;
+    cat.textContent = catLabel(task.category);
     meta.append(when, cat);
     body.append(title, meta);
 
@@ -4121,6 +4178,9 @@ function renderCalendar() {
   allTasks.filter(t => t.status !== 'Done' && t.deadline).forEach(t => {
     taskDayKeys(t).forEach(key => { (byDate[key] = byDate[key] || []).push(t); });
   });
+  Object.entries(repeatGhosts(localDateKey(new Date(calYear, calMonth + 1, 0)))).forEach(([key, ghosts]) => {
+    byDate[key] = [...(byDate[key] || []), ...ghosts];
+  });
   Object.values(byDate).forEach(list => list.sort(byDeadline));
 
   const today = localDateKey(new Date());
@@ -4182,12 +4242,20 @@ function renderCalendar() {
     const row = document.createElement('div');
     row.className = 'compact-row';
     paintRow(row, task.category);
-    const check = document.createElement('button');
-    check.className = 'row-check';
-    check.dataset.focusKey = 'cal-check-' + task.id;
-    check.setAttribute('aria-label', t('Отметить выполненной: ') + task.task);
-    check.innerHTML = '<span class="check-circle"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>';
-    check.onclick = () => completeTask(task.id, row, check);
+    let check;
+    if (task.ghostDay) {   // будущий повтор: отметить можно только текущую задачу
+      row.classList.add('ghost');
+      check = document.createElement('span');
+      check.className = 'row-check ghost-mark';
+      check.textContent = '↻';
+    } else {
+      check = document.createElement('button');
+      check.className = 'row-check';
+      check.dataset.focusKey = 'cal-check-' + task.id;
+      check.setAttribute('aria-label', t('Отметить выполненной: ') + task.task);
+      check.innerHTML = '<span class="check-circle"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>';
+      check.onclick = () => completeTask(task.id, row, check);
+    }
     const body = document.createElement('button');
     body.className = 'compact-body';
     body.setAttribute('aria-label', t("{0}, {1}, {2}. Изменить", timeRange(task), task.task, task.category));
@@ -5457,6 +5525,7 @@ async function submitComposer() {
     renderChips();
     switchPage(newTaskFolder ? 'folder' : newTaskGroup ? 'groups' : 'list');  // задача папки или группы — остаёмся там
     await loadTasks();
+    askRepeatUntil(created.filter(x => x.is_recurring && x.deadline && !x.recurrence_until));
   } catch (e) {
     // Нет ответа (сеть, сервер просыпается): запрос мог дойти, поэтому тоже перечитываем список.
     toast('Нет связи с сервером. Проверь список: задача могла сохраниться');
@@ -5491,6 +5560,11 @@ async function submitManual() {
   if (newTaskGroup) payload.group_id = newTaskGroup.id;
   if (folderChoice.new) payload.folder_id = folderChoice.new;
   if (repeatState.new.pattern === 'days' && !repeatState.new.days.length) { toast('Выберите хотя бы один день недели'); return; }
+  if (repeatState.new.pattern && !repeatState.new.untilChosen) {
+    toast('До какого числа повторять?');
+    document.getElementById('newUntilBox').scrollIntoView({ block: 'center' });
+    return;
+  }
   btn.disabled = true;
   btn.textContent = 'Сохраняю…';
   try {
@@ -5510,7 +5584,7 @@ async function submitManual() {
     await postNewTaskComment([created]);
     placeState.new = placeField(document.getElementById('newPlace'), '', 'Место задачи');
     ['newText', 'newDate', 'newEndDate', 'newTime', 'newEndTime', 'composerInput'].forEach(id => { document.getElementById(id).value = ''; });
-    repeatState.new = { pattern: null, days: [] };
+    repeatState.new = emptyRepeat();
     renderRepeat('new');
     newChoice.priority = 'Mid';
     closeNewTask();
@@ -5888,9 +5962,31 @@ function renderCategoriesScreen() {
       }
     }, 'danger');
     row.append(swatch, name, up, down, del);
+    if (taskScope && cat.emoji) {   // эмодзи категории — внутри кружка цвета; меняется там же, где цвет
+      swatch.querySelector('.swatch').textContent = cat.emoji;
+      swatch.classList.add('has-emoji');
+    }
     card.appendChild(row);
     if (catScope === 'expense') card.appendChild(limitRowEl(cat));
 
+    if (catOpenPalette === cat.id && taskScope) {   // эмодзи: вводится с клавиатуры, пусто — без эмодзи
+      const wrap = document.createElement('label');
+      wrap.className = 'cat-limit';
+      wrap.innerHTML = '<span>Эмодзи</span><input class="cat-emoji" type="text" autocomplete="off" maxlength="16" placeholder="+">';
+      const emoji = wrap.querySelector('input');
+      emoji.value = cat.emoji || '';
+      emoji.dataset.focusKey = 'cat-emoji-' + cat.id;
+      emoji.setAttribute('aria-label', t('Эмодзи категории {0}', cat.name));
+      emoji.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); emoji.blur(); } };
+      emoji.onblur = async () => {
+        const value = emoji.value.trim();
+        if (value === (cat.emoji || '')) return;
+        const r = await categoryRequest(`/categories/${cat.id}`, { method: 'PATCH', body: JSON.stringify({ emoji: value }) },
+          value ? 'Эмодзи сохранён' : 'Эмодзи убран');
+        if (!r.ok) { toast(r.message); emoji.value = cat.emoji || ''; }
+      };
+      card.appendChild(wrap);
+    }
     if (catOpenPalette === cat.id) {
       card.appendChild(paletteEl(cat.color, t("Цвет категории {0}", cat.name), async (color) => {
         catOpenPalette = null;
@@ -5983,9 +6079,11 @@ async function addCategory() {
   const input = document.getElementById('catNewName');
   const name = input.value.trim();
   if (!name) { input.focus(); return; }
-  const body = catScope === 'tasks' ? { name, color: catNewColor } : { kind: catScope, name, color: catNewColor };
+  const emojiInput = document.getElementById('catNewEmoji');
+  const emoji = emojiInput.value.trim();
+  const body = catScope === 'tasks' ? { name, color: catNewColor, ...(emoji ? { emoji } : {}) } : { kind: catScope, name, color: catNewColor };
   const r = await categoryRequest(catBase(), { method: 'POST', body: JSON.stringify(body) }, 'Категория добавлена');
-  if (r.ok) { input.value = ''; catNewColor = null; renderCategoriesScreen(); }
+  if (r.ok) { input.value = ''; emojiInput.value = ''; catNewColor = null; renderCategoriesScreen(); }
   else toast(r.message);
 }
 
@@ -5996,6 +6094,7 @@ function openCategories(scope) {
   catOpenPalette = null;
   catMovePrompt = null;
   catNewColor = null;
+  document.getElementById('catNewEmoji').hidden = catScope !== 'tasks';
   renderCategoriesScreen();
   categoriesSheet.hidden = false;
   categoriesSheet.scrollTop = 0;
@@ -7719,7 +7818,7 @@ function renderFilters() {
   const cats = document.getElementById('filterCategory');
   cats.innerHTML = '';
   [null, ...categoryNames()].forEach(c => {
-    const [btn, text] = choiceChipEl(c || 'Все', filterDraft.category === c, c ? 'cat' : 'solid',
+    const [btn, text] = choiceChipEl(c ? catLabel(c) : 'Все', filterDraft.category === c, c ? 'cat' : 'solid',
       () => { filterDraft.category = c; renderFilters(); });
     if (c) {
       btn.style.setProperty('--chip-color', categoryColor(c));
@@ -7863,7 +7962,7 @@ function openNewTask() {
   document.getElementById('newTaskGroup').hidden = !newTaskGroup;
   document.getElementById('newTaskGroup').textContent = newTaskGroup ? t("👥 В группу «{0}» — появится у всех участников", newTaskGroup.name) : '';
   document.getElementById('newCatSection').hidden = !!newTaskGroup;
-  if (newTaskGroup) { repeatState.new = { pattern: null, days: [] }; renderRepeat('new'); }
+  if (newTaskGroup) { repeatState.new = emptyRepeat(); renderRepeat('new'); }
   document.getElementById('newRepeatSection').hidden = !!newTaskGroup;
   setNewTaskMode(newTaskMode, false);
   newTaskSheet.hidden = false;
@@ -8658,7 +8757,7 @@ function renderTaskView() {
   title.textContent = task.task;
   const badges = document.createElement('div');
   badges.className = 'tv-badges';
-  const parts = [task.category];
+  const parts = [catLabel(task.category)];
   const f = task.folder_id && folderById(task.folder_id);
   if (f) parts.push(`📁 ${f.name}`);
   if (task.shared && task.shared.with.length) parts.push(task.shared.tick_all ? t("👥 с {0}", task.shared.with.join(', '))
@@ -8746,7 +8845,109 @@ const REPEAT_OPTIONS = [[null, 'Нет'], ['daily', 'Каждый день'], ['
   ['monthly', 'Каждый месяц'], ['yearly', 'Каждый год']];
 const REPEAT_WEEKDAYS = i18nArray('REPEAT_WEEKDAYS', ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']);
 const WEEKDAY_GEN = i18nArray('WEEKDAY_GEN', ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']);
-const repeatState = { new: { pattern: null, days: [] }, edit: { pattern: null, days: [] } };
+const emptyRepeat = () => ({ pattern: null, days: [], until: null, untilChosen: false });
+const repeatState = { new: emptyRepeat(), edit: emptyRepeat() };
+const UNTIL_OPTIONS = [['2w', '2 недели'], ['1m', '1 месяц'], ['3m', '3 месяца'], ['y', 'До конца года'], ['no', 'Без окончания']];
+
+// Дата окончания по кнопке, считая от первого дня (как в боте).
+function untilFor(code, startStr) {
+  const [y, m, d] = (startStr || localDateKey(new Date())).split('-').map(Number);
+  if (code === 'no') return null;
+  if (code === '2w') return localDateKey(new Date(y, m - 1, d + 13));
+  if (code === 'y') return `${y}-12-31`;
+  const months = parseInt(code, 10);
+  const last = new Date(y, m - 1 + months + 1, 0).getDate();
+  return localDateKey(new Date(y, m - 1 + months, Math.min(d, last) - 1));
+}
+
+// Кнопки и поле даты «Повторять до»; state — { until, untilChosen }.
+function renderUntil(chipsId, inputId, state, startStr, rerender) {
+  const box = document.getElementById(chipsId);
+  box.innerHTML = '';
+  UNTIL_OPTIONS.forEach(([code, label]) => {
+    const value = untilFor(code, startStr);
+    const pressed = state.untilChosen && (state.untilCode ? state.untilCode === code : state.until === value);
+    const [btn, text] = choiceChipEl(label, pressed, 'repeat', () => {
+      state.until = value;
+      state.untilCode = code;
+      state.untilChosen = true;
+      rerender();
+    });
+    btn.dataset.focusKey = `${chipsId}-${code}`;
+    btn.appendChild(text);
+    box.appendChild(btn);
+  });
+  const input = document.getElementById(inputId);
+  input.value = state.until || '';
+  input.min = startStr || '';
+  input.onchange = () => { state.until = input.value || null; state.untilCode = null; state.untilChosen = !!input.value; rerender(); };
+}
+
+// Будущие дни повторяющихся задач до lastKey (и не дальше recurrence_until) — только для показа.
+// Сама задача одна; следующая появится, когда эту отметят выполненной.
+function repeatGhosts(lastKey) {
+  const today = localDateKey(new Date());
+  const byDay = {};
+  allTasks.filter(x => x.status !== 'Done' && x.deadline).forEach(task => {
+    const r = repeatFromTask(task);
+    if (!r.pattern) return;
+    const start = parseNaiveDeadline(task.deadline);
+    const own = taskDayKeys(task);
+    const end = r.until && r.until < lastKey ? r.until : lastKey;
+    const anchor = (task.recurrence_days && task.recurrence_days[0]) || start.getDate();
+    let d = taskRepeatStep(start, r.pattern, r.days, anchor);
+    for (let i = 0; i < 1500 && d; i++) {
+      const key = localDateKey(d);
+      if (key > end) break;
+      if (key >= today && !own.includes(key)) {
+        (byDay[key] = byDay[key] || []).push({ ...task, ends_at: null, ghostDay: key,
+          deadline: key + task.deadline.slice(10) });
+      }
+      d = taskRepeatStep(d, r.pattern, r.days, anchor);
+    }
+  });
+  return byDay;
+}
+
+// Докуда показывать повторы в полосе дней: 14 дней, а у задач с датой окончания — до неё (не дальше 60 дней).
+function stripGhostEnd(today) {
+  const at = (n) => { const d = keyToDate(today); return localDateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+  const cap = at(60);
+  return allTasks.filter(x => x.status !== 'Done' && x.is_recurring && x.recurrence_until)
+    .reduce((max, x) => { const u = x.recurrence_until < cap ? x.recurrence_until : cap; return u > max ? u : max; },
+      at(STRIP_DAYS_AHEAD - 1));
+}
+
+function ghostRowEl(task) {
+  const row = document.createElement('div');
+  row.className = 'task-row ghost';
+  paintRow(row, task.category);
+  const mark = document.createElement('span');
+  mark.className = 'row-check ghost-mark';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.textContent = '↻';
+  const body = document.createElement('div');
+  body.className = 'row-body';
+  body.setAttribute('role', 'button');
+  body.tabIndex = 0;
+  body.dataset.focusKey = `ghost-${task.id}-${task.ghostDay}`;
+  const title = document.createElement('div');
+  title.className = 'row-title';
+  title.textContent = task.task;
+  const meta = document.createElement('div');
+  meta.className = 'row-meta';
+  const time = document.createElement('span');
+  time.className = 'row-time';
+  time.textContent = timeOf(task.deadline);
+  const rest = document.createElement('span');
+  rest.textContent = `${catLabel(task.category)} · ↻ ${repeatLabel(task)}`;
+  meta.append(time, rest);
+  body.append(title, meta);
+  body.onclick = () => openTaskView(task.id);
+  body.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTaskView(task.id); } };
+  row.append(mark, body);
+  return row;
+}
 
 const mondayIndex = (d) => (d.getDay() + 6) % 7;  // 0 = пн … 6 = вс, как на сервере
 
@@ -8758,12 +8959,20 @@ function repeatFromTask(task) {
     pattern = 'days';
     days = [mondayIndex(d)];
   }
-  return { pattern: pattern || null, days: pattern === 'days' ? [...days] : [] };
+  return { pattern: pattern || null, days: pattern === 'days' ? [...days] : [],
+    until: (task && task.recurrence_until) || null, untilChosen: !!pattern };
 }
 
 function repeatLabel(task) {
   const r = repeatFromTask(task);
   if (!r.pattern) return '';
+  const base = repeatBaseLabel(r);
+  if (!base || !r.until) return base;
+  const [, m, d] = r.until.split('-').map(Number);
+  return t('{0} до {1}', base, `${d} ${MONTH_SHORT[m - 1]}`);
+}
+
+function repeatBaseLabel(r) {
   if (r.pattern === 'days') return r.days.length === 7 ? t('каждый день') : r.days.map(i => WEEKDAY_GEN[i]).join(', ');
   const label = { daily: 'каждый день', weekdays: 'по будням', monthly: 'каждый месяц', yearly: 'каждый год' }[r.pattern];
   return label ? t(label) : '';
@@ -8833,19 +9042,82 @@ function renderRepeat(prefix) {
   const hint = document.getElementById(prefix + 'RepeatHint');
   const dateStr = document.getElementById(prefix + 'Date').value;
   hint.hidden = !st.pattern;
+  document.getElementById(prefix + 'UntilBox').hidden = !st.pattern;
   if (!st.pattern) return;
+  renderUntil(prefix + 'UntilChips', prefix + 'Until', st, dateStr, () => renderRepeat(prefix));
   if (st.pattern === 'days' && !st.days.length) { hint.textContent = 'Выберите хотя бы один день'; return; }
   if (!dateStr) { hint.textContent = 'Поставьте дату — от неё считаются повторы'; return; }
   const next = nextTaskRepeat(dateStr, document.getElementById(prefix + 'Time').value, st.pattern, st.days);
+  if (next && st.until && localDateKey(next) > st.until) { hint.textContent = 'Это последний повтор'; return; }
   hint.textContent = next ? t("Когда закроете, следующая — {0}, {1} {2}", WEEKDAY_GEN[mondayIndex(next)], next.getDate(), MONTH_GENITIVE[next.getMonth()]) : '';
 }
 
 function repeatPayload(prefix) {
   const st = repeatState[prefix];
-  return { recurrence_pattern: st.pattern, recurrence_days: st.pattern === 'days' ? st.days : null };
+  return { recurrence_pattern: st.pattern, recurrence_days: st.pattern === 'days' ? st.days : null,
+    recurrence_until: st.pattern ? st.until : null };
 }
 ['new', 'edit'].forEach(prefix => ['Date', 'Time'].forEach(f =>
   document.getElementById(prefix + f).addEventListener('change', () => renderRepeat(prefix))));
+
+// «До какого числа повторять?» по очереди для созданных повторяющихся задач без даты окончания.
+const untilSheet = document.getElementById('untilSheet');
+let untilQueue = [];
+const askState = { until: null, untilChosen: false };
+
+function renderAskUntil() {
+  renderUntil('askUntilChips', 'askUntil', askState, untilQueue[0].deadline.slice(0, 10), renderAskUntil);
+}
+
+function askRepeatUntil(tasks) {
+  untilQueue = [...tasks];
+  showAskUntil();
+}
+
+function showAskUntil() {
+  if (!untilQueue.length) {
+    if (untilSheet.hidden) return;
+    untilSheet.hidden = true;
+    document.body.classList.remove('no-scroll');
+    setBackgroundInert(false);
+    return;
+  }
+  askState.until = null;
+  askState.untilCode = null;
+  askState.untilChosen = false;
+  document.getElementById('untilTask').textContent = `${untilQueue[0].task} · ↻ ${repeatLabel(untilQueue[0])}`;
+  renderAskUntil();
+  untilSheet.hidden = false;
+  document.body.classList.add('no-scroll');
+  setBackgroundInert(true);
+  document.getElementById('untilClose').focus();
+}
+
+document.getElementById('untilClose').onclick = () => { untilQueue.shift(); showAskUntil(); };
+document.getElementById('untilSave').onclick = async (e) => {
+  if (!askState.untilChosen) { toast('Выберите срок или «Без окончания»'); return; }
+  const task = untilQueue[0];
+  if (askState.until) {   // «Без окончания» — так задача уже и создана
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api(`/tasks/${task.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recurrence_until: askState.until }),
+      });
+      if (!res.ok) throw new Error('bad status');
+      toast('Сохранено');
+      await loadTasks();
+    } catch (err) {
+      toast('Не удалось сохранить изменения');
+      return;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  untilQueue.shift();
+  showAskUntil();
+};
 
 function renderEditChips() {
   renderCategoryPriorityChips('editCategory', 'editPriority', editChoice, renderEditChips);
@@ -8858,7 +9130,7 @@ function renderCategoryPriorityChips(catId, prioId, choice, rerender) {
   const names = categoryNames();
   if (choice.category && !names.includes(choice.category)) names.push(choice.category);
   names.forEach(c => {
-    const [btn, text] = choiceChipEl(c, choice.category === c, 'cat',
+    const [btn, text] = choiceChipEl(catLabel(c), choice.category === c, 'cat',
       () => { choice.category = c; rerender(); });
     const color = categoryColor(c);
     if (color) btn.style.setProperty('--chip-color', color);

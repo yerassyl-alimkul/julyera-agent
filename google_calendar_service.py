@@ -20,6 +20,7 @@ import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request as GoogleRequest
@@ -246,8 +247,57 @@ def _get_service(user_id: str):
         return None
 
 
-def _event_body(task: dict, tz: str = "Europe/Rome") -> dict:
-    emoji_c = CATEGORY_EMOJI.get(task.get("category"), "")
+def category_emoji(user_id: Optional[str], name: Optional[str]) -> str:
+    """Эмодзи категории пользователя (migration 021). До миграции колонки нет — прежние зашитые значки."""
+    if user_id and name:
+        try:
+            rows = supabase.table("categories").select("*").eq("user_id", user_id).eq("name", name).execute().data
+            if rows and "emoji" in rows[0]:
+                return rows[0]["emoji"] or ""
+        except Exception as exc:
+            logger.warning("Эмодзи категории не прочитан: %s", type(exc).__name__)
+    return CATEGORY_EMOJI.get(name, "")
+
+
+_RRULE_DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+
+
+def recurrence_rule(task: dict, tz: str) -> Optional[str]:
+    """RRULE повторяющейся задачи: в календаре видны все дни серии до recurrence_until включительно
+    (без даты — без окончания). Серия начинается с дедлайна текущей задачи; закрыли её — событие удаляется,
+    а у следующей задачи создаётся новая серия со следующего дня. Повторы — как task_service.next_occurrence."""
+    pattern = task.get("recurrence_pattern")
+    if not pattern or not task.get("deadline") or task.get("status") == "Done":
+        return None
+    start = _naive(task["deadline"])
+    days = task.get("recurrence_days") or []
+    if pattern == "daily":
+        parts = ["FREQ=DAILY"]
+    elif pattern == "weekly":
+        parts = ["FREQ=WEEKLY"]
+    elif pattern in ("weekdays", "days"):
+        allowed = range(5) if pattern == "weekdays" else (days or [start.weekday()])
+        parts = ["FREQ=WEEKLY", "BYDAY=" + ",".join(_RRULE_DAYS[i] for i in sorted(allowed))]
+    elif pattern in ("monthly", "yearly"):
+        anchor = days[0] if days else start.day
+        parts = ["FREQ=MONTHLY"] if pattern == "monthly" else ["FREQ=YEARLY", f"BYMONTH={start.month}"]
+        if anchor > 28:  # в коротком месяце — последний день, а не пропуск
+            parts += ["BYMONTHDAY=" + ",".join(str(d) for d in range(28, anchor + 1)), "BYSETPOS=-1"]
+        else:
+            parts.append(f"BYMONTHDAY={anchor}")
+    else:
+        return None
+    if task.get("recurrence_until"):
+        until = date.fromisoformat(str(task["recurrence_until"]))
+        if until < start.date():
+            return None  # последний повтор перенесли за дату окончания — это уже разовое событие
+        last = datetime(until.year, until.month, until.day, 23, 59, 59, tzinfo=ZoneInfo(tz))
+        parts.append("UNTIL=" + last.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+    return "RRULE:" + ";".join(parts)
+
+
+def _event_body(task: dict, tz: str = "Europe/Rome", emoji: Optional[str] = None) -> dict:
+    emoji_c = CATEGORY_EMOJI.get(task.get("category"), "") if emoji is None else emoji
     emoji_p = PRIORITY_EMOJI.get(task.get("priority"), "")
     start_dt = datetime.fromisoformat(task["deadline"])
     # В нашей системе дедлайн хранится и везде показывается как "голая" стена
@@ -258,7 +308,7 @@ def _event_body(task: dict, tz: str = "Europe/Rome") -> dict:
     if start_dt.tzinfo is not None:
         start_dt = start_dt.replace(tzinfo=None)
     end_dt = _naive(task["ends_at"]) if task.get("ends_at") else start_dt + timedelta(minutes=30)
-    return {
+    body = {
         "summary": f"{emoji_c} {task['task']}".strip(),  # без значка приоритета (20 октября 2026)
         "description": task.get("note") or "",
         "location": task.get("location") or "",
@@ -266,6 +316,10 @@ def _event_body(task: dict, tz: str = "Europe/Rome") -> dict:
         "end": {"dateTime": end_dt.isoformat(), "timeZone": tz},
         "extendedProperties": JULYERA_MARK,
     }
+    rule = recurrence_rule(task, tz)
+    if rule:
+        body["recurrence"] = [rule]
+    return body
 
 
 # id повторения серии у Google: <id серии>_<дата начала>, например abc_20261012T090000Z или abc_20261012 (весь день)
@@ -363,7 +417,7 @@ def sync_task_upsert_ex(task: dict, user_id: str) -> tuple[Optional[str], Option
                     return event_id, None  # чужой календарь без права записи — это не повод переподключать
                 raise
             return event_id, (saved or {}).get("updated")
-        body = _event_body(task, tz)
+        body = _event_body(task, tz, category_emoji(user_id, task.get("category")))
         if event_id:
             saved = service.events().update(calendarId="primary", eventId=event_id, body=body).execute()
             return event_id, (saved or {}).get("updated")
