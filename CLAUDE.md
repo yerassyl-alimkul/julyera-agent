@@ -65,7 +65,7 @@
 - `gym_service.py`: брони зала UNIME из бота @unimegym_bot → задачи (категория «Gym») и события Google Calendar:
   `POST /internal/gym/sync` (заголовок `X-Gym-Secret` = `GYM_SYNC_SECRET` на Render), время приходит моментом и
   переводится в часовой пояс пользователя; задача брони — `tasks.source = 'unime-gym:<lid>:<sid>'`.
-- `ielts_service.py`: платформа IELTS Studio (жена владельца) → занятия и эссе на проверку как задачи (категория «IELTS»):
+- `ielts_service.py`: платформа IELTS Studio (жена владельца) → занятия и эссе на проверку как задачи (категория «IELTS Studio»; старую «IELTS» переименовывает):
   `POST /internal/ielts/sync` (заголовок `X-Ielts-Secret` = `IELTS_SYNC_SECRET` на Render, ключ создаётся в профиле
   платформы), тело как у зала; задача — `tasks.source = 'ielts:class:<id>'` / `'ielts:review:<id>'`.
 - `calendar_sync.py`: обратное направление — события Google Calendar → задачи (см. договорённость 7).
