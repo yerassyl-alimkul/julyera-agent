@@ -16,14 +16,20 @@ import users_service
 from gym_service import _find, _naive_local
 from models import TaskCreate, TaskUpdate
 
-CATEGORY = "IELTS"
+CATEGORY = "IELTS Studio"
+OLD_CATEGORY = "IELTS"  # так называлась до 16 декабря 2026: переименовываем, а не создаём вторую
 CATEGORY_COLOR = "#D9C2EC"  # лавандовый, есть в палитре
 SOURCE_PREFIX = "ielts:"
 
 
 def _ensure_category(user_id: str) -> str:
-    return categories_service.resolve_name(user_id, CATEGORY) or categories_service.create_category(
-        user_id, CATEGORY, CATEGORY_COLOR)["name"]
+    name = categories_service.resolve_name(user_id, CATEGORY)
+    if name:
+        return name
+    old = categories_service._find_by_name(user_id, OLD_CATEGORY)
+    if old:  # переименование переносит и задачи (rename_category)
+        return categories_service.update_category(old["id"], user_id, name=CATEGORY)["name"]
+    return categories_service.create_category(user_id, CATEGORY, CATEGORY_COLOR)["name"]
 
 
 def sync(telegram_id: int, action: str, ref: str, title: Optional[str] = None, start: Optional[datetime] = None,
