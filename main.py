@@ -901,6 +901,26 @@ async def gym_sync(body: GymSyncBody, request: Request):
     return {"result": result}
 
 
+@app.post("/internal/ielts/sync")
+async def ielts_sync(body: GymSyncBody, request: Request):
+    """Занятия и эссе на проверку с платформы IELTS Studio → задача (и событие Google Calendar) у учителя
+    с этим Telegram-id. Защищено секретным заголовком X-Ielts-Secret (IELTS_SYNC_SECRET на Render)."""
+    import hmac
+    got = (request.headers.get("X-Ielts-Secret") or "").strip()
+    expected = (os.environ.get("IELTS_SYNC_SECRET") or "").strip()
+    if not expected or not got or not hmac.compare_digest(got, expected):
+        logger.warning("IELTS-синхронизация отклонена: %s", "секрет не задан на сервере" if not expected
+                       else "нет заголовка X-Ielts-Secret" if not got else "секрет не совпал")
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if body.action not in ("upsert", "remove"):
+        raise HTTPException(status_code=422, detail="action")
+    import ielts_service
+    result = await asyncio.to_thread(ielts_service.sync, body.telegram_id, body.action, body.ref, body.title,
+                                     body.start, body.end, body.place)
+    logger.info("IELTS-синхронизация: %s", result)  # без имён и времени
+    return {"result": result}
+
+
 _reminders_task = None
 
 
