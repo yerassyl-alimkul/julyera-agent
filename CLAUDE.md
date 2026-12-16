@@ -65,6 +65,9 @@
 - `gym_service.py`: брони зала UNIME из бота @unimegym_bot → задачи (категория «Gym») и события Google Calendar:
   `POST /internal/gym/sync` (заголовок `X-Gym-Secret` = `GYM_SYNC_SECRET` на Render), время приходит моментом и
   переводится в часовой пояс пользователя; задача брони — `tasks.source = 'unime-gym:<lid>:<sid>'`.
+- `ielts_service.py`: платформа IELTS Studio (жена владельца) → занятия и эссе на проверку как задачи (категория «IELTS»):
+  `POST /internal/ielts/sync` (заголовок `X-Ielts-Secret` = `IELTS_SYNC_SECRET` на Render, ключ создаётся в профиле
+  платформы), тело как у зала; задача — `tasks.source = 'ielts:class:<id>'` / `'ielts:review:<id>'`.
 - `calendar_sync.py`: обратное направление — события Google Calendar → задачи (см. договорённость 7).
 - `groq_client.py`: промпт `SYSTEM_PROMPT`, разбор текста, распознавание голоса.
 - `telegram_handlers.py`: обработчики бота (`/start`, `/list`, текст, голос), общие для polling и webhook.
@@ -111,7 +114,7 @@
 ## Переменные окружения (только имена)
 
 `SUPABASE_URL`, `SUPABASE_KEY` (service_role), `GROQ_API_KEY`, `TELEGRAM_BOT_TOKEN`,
-`WEBHOOK_BASE_URL` (только прод), `REMINDERS_SECRET`, `GYM_SYNC_SECRET` (секрет бота зала), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`WEBHOOK_BASE_URL` (только прод), `REMINDERS_SECRET`, `GYM_SYNC_SECRET` (секрет бота зала), `IELTS_SYNC_SECRET` (секрет платформы IELTS Studio), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
 `GOOGLE_REDIRECT_URI`, `OAUTH_STATE_SECRET` (подпись `state` при подключении календаря, случайная строка от 32 символов;
 задаёт владелец на Render, в репозиторий не попадает), `PYTHON_VERSION` (только Render).
 Шаблон с комментариями: `.env.example`.
@@ -205,6 +208,8 @@
 - Заметки о релизе: перед каждым релизом обнови `release_notes.py` (новый `RELEASE_ID` и текст по-русски). После деплоя
   сервер один раз присылает текст всем пользователям в бот (`release_log`, вставка до отправки). Так решил владелец:
   текст пиши понятно для любого пользователя, без технических подробностей.
+  `RELEASE_AUDIENCE` — кому отправить (None — всем; иначе владельцы и перечисленные Telegram-id). Новость не для всех —
+  ограничь аудиторию; у следующего релиза для всех верни None.
 - Бот: `/spent`, `/income` — всегда деньги, `/task` — всегда задача; без команды деньги — если число рядом с валютой
   (`looks_like_money`) или первое слово «расход»/«доход». Под операцией кнопки «Отменить / Категория / Это задача»
   (`callback_data` `m:…`, ≤ 64 байт; пользователь — по `from.id`, чужая операция — отказ). Меню команд ставится при
