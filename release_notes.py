@@ -11,11 +11,20 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-RELEASE_ID = "2026-11-30-repeat-until-emoji"
-RELEASE_TEXT = """↻ Повторяющиеся задачи теперь видны заранее — на все дни вперёд, и в приложении, и в Google Calendar.
-Когда создаёте повторяющуюся задачу, я спрошу, до какого числа её повторять (или «без окончания»).
-Изменить дату можно в задаче: «Изменить» → «Повторять до».
-🙂 У категорий задач появились свои эмодзи: меню → «Настройки» → «Категории задач» → нажмите на кружок цвета."""
+RELEASE_ID = "2026-12-16-ielts-studio"
+RELEASE_TEXT = """🎓 JulYera подключён к платформе IELTS Studio.
+Каждое занятие, которое вы ставите студенту, теперь появляется здесь отдельной задачей в категории «IELTS» — с напоминанием и в Google Calendar. Перенесли или отменили занятие — задача меняется сама.
+✍️ Когда студент сдаёт эссе на проверку, приходит задача «Check writing» со сроком до его следующего занятия. Проверили — задача исчезает."""
+# Кому отправить: None — всем. Иначе только владельцам (is_admin) и этим Telegram-id (решение владельца 16 декабря 2026:
+# заметку про IELTS Studio — только ему и Джули).
+RELEASE_AUDIENCE = {"admins": True, "telegram_ids": {1242672924}}
+
+
+def _audience(users: list[dict]) -> list[dict]:
+    if RELEASE_AUDIENCE is None:
+        return users
+    ids = RELEASE_AUDIENCE.get("telegram_ids") or set()
+    return [u for u in users if (RELEASE_AUDIENCE.get("admins") and u.get("is_admin")) or u.get("telegram_user_id") in ids]
 
 
 async def announce(bot, supabase, users: list[dict], reply_markup=None) -> bool:
@@ -27,7 +36,7 @@ async def announce(bot, supabase, users: list[dict], reply_markup=None) -> bool:
             logger.warning("Заметка о релизе не отправлена: %s", type(exc).__name__)
         return False  # уже объявлен (или таблицы ещё нет)
     sent = False
-    for user in users:
+    for user in _audience(users):
         chat_id = user.get("telegram_user_id")
         if not chat_id:
             continue
