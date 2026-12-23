@@ -950,6 +950,7 @@ async def _run_reminders_once() -> dict:
         links = await asyncio.to_thread(ielts_service.fill_links)
         if links:
             logger.info("Ссылки на занятия IELTS: %d", links)
+        await asyncio.to_thread(ielts_service.align_links)
     except Exception as exc:
         logger.warning("Ссылки на занятия не созданы: %s", type(exc).__name__)
     try:

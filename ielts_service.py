@@ -38,6 +38,7 @@ MEET_BATCH = 10  # занятий за один проход рассылки: G
 MEET_RETRY = 30 * 60  # не получилось — следующая попытка через полчаса
 _MEET = re.compile(r"^https://meet\.google\.com/")
 _meet_failed: dict[str, float] = {}
+_aligned: dict[str, str] = {}  # задача → ссылка, с которой уже сверена встреча события (после перезапуска сверим снова)
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,22 @@ def fill_links() -> int:
         .gte("deadline", since).order("deadline").execute().data
     rows = [r for r in rows if r.get("google_event_id") and r.get("status") != "Done" and time.monotonic() >= _meet_failed.get(r["id"], 0)]
     return sum(ensure_link(r, r["user_id"]) for r in rows[:MEET_BATCH])
+
+
+def align_links() -> int:
+    """У студента одна ссылка на все занятия (решение владельца 23 декабря 2026, хранит платформа): встреча в событии
+    календаря должна быть той же. Сверяем будущие занятия, до 10 событий за проход."""
+    since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    rows = supabase.table("tasks").select("*").like("source", CLASS_PREFIX + "%").gte("deadline", since) \
+        .order("deadline").execute().data
+    rows = [r for r in rows if r.get("location") and r.get("google_event_id") and r.get("status") != "Done"
+            and _aligned.get(r["id"]) != r["location"]]
+    done = 0
+    for r in rows[:MEET_BATCH]:
+        if gcal.align_meet(r["google_event_id"], r["user_id"], r["location"]):
+            _aligned[r["id"]] = r["location"]
+            done += 1
+    return done
 
 
 def sync(telegram_id: int, action: str, ref: str, title: Optional[str] = None, start: Optional[datetime] = None,

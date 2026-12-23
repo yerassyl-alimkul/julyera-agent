@@ -458,6 +458,43 @@ def ensure_meet(event_id: str, user_id: str, request_id: str) -> Optional[str]:
         return None
 
 
+def align_meet(event_id: str, user_id: str, link: str) -> bool:
+    """Встреча события = ссылка занятия: у студента одна комната на все занятия, и кнопка «Присоединиться» в календаре
+    должна вести в неё же. Не Meet (Zoom и т. п.) или Google не принял комнату — лишнюю встречу убираем, ссылка есть
+    в месте события. True — всё совпадает, больше не проверять."""
+    service = _get_service(user_id)
+    if not service:
+        return False
+    code = re.match(r"^https://meet\.google\.com/([a-z0-9-]+)$", link)
+
+    def patch(conference):
+        return service.events().patch(calendarId="primary", eventId=event_id, conferenceDataVersion=1,
+                                      sendUpdates="none", body={"conferenceData": conference}).execute()
+    try:
+        event = service.events().get(calendarId="primary", eventId=event_id).execute()
+        now = event.get("hangoutLink")
+        if event.get("status") == "cancelled" or (now == link if code else not now):
+            return True
+        if code:
+            try:
+                saved = patch({"conferenceId": code.group(1), "conferenceSolution": {"key": {"type": "hangoutsMeet"}},
+                               "entryPoints": [{"entryPointType": "video", "uri": link}]})
+                if saved.get("hangoutLink") == link:
+                    return True
+                now = saved.get("hangoutLink")
+            except HttpError as exc:
+                if getattr(getattr(exc, "resp", None), "status", None) != 400:
+                    raise
+            logger.info("Google не принял общую комнату Meet, ссылка остаётся в месте события")
+        if now:
+            patch(None)
+        return True
+    except Exception as exc:
+        logger.warning("Встреча события не обновлена: %s %s", type(exc).__name__,
+                       getattr(getattr(exc, "resp", None), "status", ""))
+        return False
+
+
 def sync_task_delete(event_id: Optional[str], user_id: str, calendar_id: Optional[str] = None) -> None:
     if not event_id:
         return

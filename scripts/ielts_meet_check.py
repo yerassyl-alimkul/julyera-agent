@@ -42,6 +42,15 @@ def main():
                 if not state["google"]:
                     raise cc._http_error(403)
                 assert conferenceDataVersion == 1
+                conf = body["conferenceData"]
+                if conf is None:
+                    self.events[eventId].pop("hangoutLink", None)
+                    return dict(self.events[eventId])
+                if "conferenceId" in conf:
+                    if state.get("reject"):
+                        raise cc._http_error(400)
+                    self.events[eventId]["hangoutLink"] = conf["entryPoints"][0]["uri"]
+                    return dict(self.events[eventId])
                 state["requests"].append(body["conferenceData"]["createRequest"]["requestId"])
                 state["n"] += 1
                 self.events[eventId]["hangoutLink"] = f"https://meet.google.com/aaa-bbbb-{state['n']:03d}"
@@ -126,6 +135,30 @@ def main():
     state["platform"] = 200
     ielts_service._meet_failed.clear()
     check("пачками по 10", [ielts_service.fill_links() for _ in range(3)] == [10, 5, 0])
+
+    section("Одна ссылка на студента")
+    for n in range(5):
+        ielts_service.align_links()
+    room = "https://meet.google.com/roo-mmmm-one"
+    ev = lambda ref: cal.events[task(ref)["google_event_id"]]
+    for ref in ("class:1", "class:4"):
+        send(ref, place=room)
+    check("ссылка сменилась — встреча события пока старая", ev("class:1")["hangoutLink"] != room == ev("class:1")["location"])
+    check("сверка ставит общую комнату", ielts_service.align_links() == 2 and
+          ev("class:1")["hangoutLink"] == ev("class:4")["hangoutLink"] == room)
+    check("второй раз не трогаем", ielts_service.align_links() == 0)
+    send("class:5", place="https://zoom.us/j/5")
+    ielts_service.align_links()
+    check("у Zoom лишней встречи нет", "hangoutLink" not in ev("class:5"))
+    state["reject"] = True
+    send("class:20", place=room)
+    check("Google не принял комнату — чужая встреча убрана", ielts_service.align_links() == 1
+          and "hangoutLink" not in ev("class:20") and ev("class:20")["location"] == room)
+    state["reject"], state["google"] = False, False
+    send("class:21", place=room)
+    check("сбой — попробуем снова", ielts_service.align_links() == 0)
+    state["google"] = True
+    check("и получилось", ielts_service.align_links() == 1 and ev("class:21")["hangoutLink"] == room)
 
     failed = [name for ok, name in ic.results if not ok]
     print(f"\nИтого: {len(ic.results) - len(failed)} из {len(ic.results)} проверок пройдено.")
