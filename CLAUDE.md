@@ -68,6 +68,9 @@
 - `ielts_service.py`: платформа IELTS Studio (жена владельца) → занятия и эссе на проверку как задачи (категория «IELTS Studio»; старую «IELTS» переименовывает):
   `POST /internal/ielts/sync` (заголовок `X-Ielts-Secret` = `IELTS_SYNC_SECRET` на Render, ключ создаётся в профиле
   платформы), тело как у зала; задача — `tasks.source = 'ielts:class:<id>'` / `'ielts:review:<id>'`.
+  Ссылка на занятие (23 декабря 2026): нет `place` — `ensure_link` создаёт Google Meet в событии учителя
+  (`gcal.ensure_meet`) и пишет её на платформу функцией `set_class_meet`; пропуски добирает `fill_links` в каждой
+  рассылке (до 10 за раз, повтор через 30 минут). Проверки — `scripts/ielts_meet_check.py` (только локально).
 - `calendar_sync.py`: обратное направление — события Google Calendar → задачи (см. договорённость 7).
 - `groq_client.py`: промпт `SYSTEM_PROMPT`, разбор текста, распознавание голоса.
 - `telegram_handlers.py`: обработчики бота (`/start`, `/list`, текст, голос), общие для polling и webhook.

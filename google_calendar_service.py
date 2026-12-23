@@ -435,6 +435,29 @@ def sync_task_upsert(task: dict, user_id: str) -> Optional[str]:
     return sync_task_upsert_ex(task, user_id)[0]
 
 
+def ensure_meet(event_id: str, user_id: str, request_id: str) -> Optional[str]:
+    """Ссылка Google Meet события: уже есть — она, нет — просим Google создать. request_id постоянный для задачи,
+    поэтому повторный запрос вторую встречу не создаёт. None — не получилось (или Google ещё создаёт)."""
+    service = _get_service(user_id)
+    if not service:
+        return None
+    try:
+        event = service.events().get(calendarId="primary", eventId=event_id).execute()
+        if event.get("status") == "cancelled":
+            return None
+        if not event.get("hangoutLink"):
+            event = service.events().patch(
+                calendarId="primary", eventId=event_id, conferenceDataVersion=1, sendUpdates="none",
+                body={"conferenceData": {"createRequest": {
+                    "requestId": request_id, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}}).execute()
+        return event.get("hangoutLink")
+    except Exception as exc:
+        # не _note_sync_failure: 403 здесь чаще лимит на создание встреч, а не повод просить переподключить календарь
+        logger.warning("Встреча Meet не создана: %s %s", type(exc).__name__,
+                       getattr(getattr(exc, "resp", None), "status", ""))
+        return None
+
+
 def sync_task_delete(event_id: Optional[str], user_id: str, calendar_id: Optional[str] = None) -> None:
     if not event_id:
         return

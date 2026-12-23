@@ -945,6 +945,13 @@ async def _run_reminders_once() -> dict:
         calendar_messages = await asyncio.to_thread(calendar_sync.run_all)
     except Exception as exc:
         logger.warning("Синхронизация календаря не прошла: %s", type(exc).__name__)
+    try:  # занятия IELTS Studio без ссылки: создать Google Meet и вернуть на платформу
+        import ielts_service
+        links = await asyncio.to_thread(ielts_service.fill_links)
+        if links:
+            logger.info("Ссылки на занятия IELTS: %d", links)
+    except Exception as exc:
+        logger.warning("Ссылки на занятия не созданы: %s", type(exc).__name__)
     try:
         recurring_messages = await asyncio.to_thread(money_service.run_recurring)
     except Exception as exc:

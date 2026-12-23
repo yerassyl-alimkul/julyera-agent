@@ -115,6 +115,11 @@ class Query:
         self.filters.append(lambda row: row.get(column) is None)
         return self
 
+    def like(self, column, pattern):  # только «начало%», как в коде
+        assert pattern.endswith("%")
+        self.filters.append(lambda row: str(row.get(column) or "").startswith(pattern[:-1]))
+        return self
+
     def in_(self, column, values):
         values = list(values)
         self.filters.append(lambda row: row.get(column) in values)
