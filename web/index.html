@@ -224,7 +224,7 @@ applyTheme();
     }
   }
 
-  /* Одна колонка: на телефоне во всю ширину, на ноутбуке 480 px по центру (решение владельца). */
+  /* Телефон и планшет — одна колонка 480 px; от 1000 px — раскладка ноутбука (ниже, «Ноутбук»). */
   .app {
     max-width: 480px;
     margin: 0 auto;
@@ -1808,6 +1808,78 @@ applyTheme();
   .task-row.done .check-circle { animation: check-pop var(--dur-fast) ease-out; }
   @keyframes check-pop { 50% { transform: scale(1.18); } }
 
+
+  /* ---------- Полировка: формы, глубина, типографика, движение ---------- */
+  .app { min-height: 100dvh; }
+  body { min-height: 100dvh; background-image:
+    radial-gradient(60vmax 45vmax at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%),
+    radial-gradient(50vmax 40vmax at 0% 100%, color-mix(in srgb, var(--cat-unime) 22%, transparent), transparent 70%);
+    background-attachment: fixed; }
+  :root[data-theme="dark"] body { background-image:
+    radial-gradient(60vmax 45vmax at 100% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%); }
+  h1, h2, h3 { text-wrap-style: balance; }
+  p { text-wrap-style: pretty; }
+  .day-chip, .cal-grid, .money-cards, .money-list, .money-net, .row-meta { font-variant-numeric: tabular-nums slashed-zero; }
+  @supports (corner-shape: squircle) {
+    .task-row, .archive-row, .note-card, .money-net, .folder-card, .set-card, .fab, .dock, .note-composer { corner-shape: squircle; }
+  }
+  .task-row, .archive-row, .note-card, .note-composer, .money-net, .set-card, .folder-card:not(.add) {
+    box-shadow: 0 1px 2px rgb(23 24 28 / .06), 0 8px 20px -12px rgb(23 24 28 / .18); }
+  .fab { box-shadow: 0 1px 2px rgb(23 24 28 / .16), 0 10px 22px -8px color-mix(in srgb, var(--accent) 70%, transparent); }
+  :focus-visible { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .tb-btn, .pill-btn, .btn-small, .btn-soft, .btn-primary, .fab, .dock-btn, .task-row, .folder-card { transition-property: scale, translate, box-shadow, background-color, color; transition-duration: var(--dur-chip); transition-timing-function: ease-out; }
+  .tb-btn:active, .pill-btn:active, .btn-small:active, .btn-soft:active, .btn-primary:active, .fab:active, .dock-btn:active, .folder-card:active { scale: .97; }
+  .task-row:active { scale: .99; }
+  .day-strip { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  @keyframes rise { from { opacity: 0; translate: 0 8px; scale: .98; } }
+  .stagger :is(.day-tasks, .all-list, .notes-list, .money-cards, .folder-grid, .people-list) > * { animation: rise 240ms ease-out both; }
+  .stagger :is(.day-tasks, .all-list, .notes-list, .money-cards, .folder-grid, .people-list) > :nth-child(2) { animation-delay: 30ms; }
+  .stagger :is(.day-tasks, .all-list, .notes-list, .money-cards, .folder-grid, .people-list) > :nth-child(3) { animation-delay: 60ms; }
+  .stagger :is(.day-tasks, .all-list, .notes-list, .money-cards, .folder-grid, .people-list) > :nth-child(n+4) { animation-delay: 90ms; }
+  .side-brand { display: none; }
+
+  /* ---------- Ноутбук: боковая панель, широкая колонка, списки в две колонки ---------- */
+  @media (min-width: 1000px) {
+    body { padding-left: 248px; }
+    .app { max-width: 920px; }
+    .main { padding: 0 32px 64px; }
+    .topbar { padding-left: 32px; padding-right: 32px; background: transparent; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+    .dock-wrap { left: 0; top: 0; bottom: 0; transform: none; width: 248px; flex-direction: column; justify-content: flex-start;
+      align-items: stretch; gap: 16px; padding: 24px 16px; border-top: 0; border-right: 1px solid var(--line); background: var(--surface); }
+    .side-brand { display: flex; order: -2; padding: 0 8px 8px; }
+    .fab { order: -1; width: 100%; flex: 0 0 52px; height: 52px; border-radius: var(--radius-input); }
+    .dock { flex: 0 0 auto; height: auto; flex-direction: column; gap: 4px; padding: 0; background: transparent; }
+    .dock-btn { flex: 0 0 44px; height: 44px; padding: 0 14px; border-radius: var(--radius-btn); text-align: left; font-size: 15px; color: var(--ink-muted); }
+    .dock-btn.active { background: var(--ink); color: var(--on-ink); }
+    .page-switch { align-self: flex-start; width: min(100%, 460px); }
+
+    .day-tasks, .archive-list, .group-task-list:not([hidden]), #notesList, .all-group {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-content: start; align-items: start; }
+    .day-tasks > :only-child, .day-tasks > :not(.swipe, .task-row), .archive-list > :not(.swipe, .archive-row),
+    .group-task-list > :not(.swipe, .task-row), #notesList > :not(.swipe, .note-card), .all-group > :not(.swipe, .task-row) { grid-column: 1 / -1; }
+    #notesList:not(:has(> .empty-dashed)) { border: 0; background: transparent; gap: 12px; overflow: visible; }
+    #notesList > .swipe { border: 1.5px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+    .day-strip { -webkit-mask-image: none; mask-image: none; }
+    .folder-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+
+    #calendarView:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      grid-template-rows: auto auto auto 1fr; column-gap: 32px; align-content: start; }
+    #calendarView > .cal-head, #calendarView > .cal-weekdays, #calendarView > .cal-grid { grid-column: 1; }
+    #calendarView > .cal-day-head { grid-column: 2; grid-row: 1; padding-top: 0; align-self: center; }
+    #calendarView > .cal-day-list { grid-column: 2; grid-row: 2 / 5; padding-top: 0; }
+
+    #moneyKindView:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; align-items: start; }
+    #moneyKindView > #moneyCards, #moneyKindView > #moneyRate { grid-column: 1; }
+    #moneyKindView > #moneyBarsBlock { grid-column: 2; grid-row: 1 / span 2; padding-top: var(--gap-section); }
+
+    /* Окна открываются панелью справа, страница под ними остаётся видна */
+    .sheet { left: auto; width: 520px; border-left: 1px solid var(--line); box-shadow: -24px 0 60px var(--shadow), 0 0 0 100vmax var(--scrim); }
+    .sheet-footer { left: auto; right: 0; transform: none; width: 519px; }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .task-row:hover, .note-card:hover, .folder-card:hover { translate: 0 -1px; box-shadow: 0 1px 2px rgb(23 24 28 / .08), 0 14px 28px -14px rgb(23 24 28 / .28); }
+    .dock-btn:not(.active):hover { background: color-mix(in srgb, var(--ink-muted) 16%, transparent); }
+  }
 </style>
 </head>
 <body>
@@ -9524,6 +9596,26 @@ checkGoogleStatus();
 loadRemindSetting();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkGoogleStatus(); });
 setInterval(() => { if (tasksLoaded) loadTasks(); }, 15000);
+</script>
+
+<script>
+// Боковая панель на ноутбуке, появление списков при переходах и горячие клавиши
+(function () {
+  const wrap = document.querySelector('.dock-wrap');
+  const brand = document.querySelector('.menu-brand').cloneNode(true);
+  brand.classList.add('side-brand'); brand.setAttribute('data-noi18n', '');
+  wrap.prepend(brand);
+  let timer;
+  const stagger = ms => { document.body.classList.add('stagger'); clearTimeout(timer); timer = setTimeout(() => document.body.classList.remove('stagger'), ms); };
+  stagger(1500); // список успевает прийти с сервера
+  wrap.querySelector('.dock').addEventListener('click', () => stagger(600));
+  document.addEventListener('keydown', e => {
+    if (e.repeat || document.querySelector('.sheet:not([hidden])') || !document.getElementById('authGate').hidden) return;
+    const typing = e.target.closest('input, textarea, select, [contenteditable]');
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyK') { e.preventDefault(); document.getElementById('searchBtn').click(); }
+    else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyN') { e.preventDefault(); document.getElementById('fabBtn').click(); }
+  });
+})();
 </script>
 </body>
 </html>
