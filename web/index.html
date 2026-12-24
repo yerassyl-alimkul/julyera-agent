@@ -1838,47 +1838,107 @@ applyTheme();
   .stagger :is(.day-tasks, .all-list, .notes-list, .money-cards, .folder-grid, .people-list) > :nth-child(n+4) { animation-delay: 90ms; }
   .side-brand { display: none; }
 
-  /* ---------- Ноутбук: боковая панель, широкая колонка, списки в две колонки ---------- */
+  .dock-btn svg, .side-search, #menuLanguage { display: none; }
+
+  /* ---------- Ноутбук: одна постоянная боковая панель (разделы сверху, архив и настройки снизу),
+     страница на всю ширину, инструменты страницы — в одной строке с её заголовком ---------- */
   @media (min-width: 1000px) {
-    body { padding-left: 248px; }
-    .app { max-width: 920px; }
-    .main { padding: 0 32px 64px; }
-    .topbar { padding-left: 32px; padding-right: 32px; background: transparent; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-    .dock-wrap { left: 0; top: 0; bottom: 0; transform: none; width: 248px; flex-direction: column; justify-content: flex-start;
-      align-items: stretch; gap: 16px; padding: 24px 16px; border-top: 0; border-right: 1px solid var(--line); background: var(--surface); }
-    .side-brand { display: flex; order: -2; padding: 0 8px 8px; }
-    .fab { order: -1; width: 100%; flex: 0 0 52px; height: 52px; border-radius: var(--radius-input); }
-    .dock { flex: 0 0 auto; height: auto; flex-direction: column; gap: 4px; padding: 0; background: transparent; }
-    .dock-btn { flex: 0 0 44px; height: 44px; padding: 0 14px; border-radius: var(--radius-btn); text-align: left; font-size: 15px; color: var(--ink-muted); }
-    .dock-btn.active { background: var(--ink); color: var(--on-ink); }
-    .page-switch { align-self: flex-start; width: min(100%, 460px); }
+    body { --side: 248px; padding-left: var(--side); }
+    .app { max-width: 1240px; }
+    .main { padding: 24px 40px 64px; }
+    #notesView > .day-head, #groupsListView > .day-head, #groupPageView > .day-head, #folderView > .day-head, #archiveView > .day-head { padding-top: 0; }
+    #groupsNew { display: none; } /* та же кнопка уже есть в боковой панели */
+
+    /* Боковая панель: верх (.dock-wrap) и низ (.sidebar — на телефоне это меню-шторка) */
+    .dock-wrap { left: 0; top: 0; bottom: 0; transform: none; width: var(--side); flex-direction: column; justify-content: flex-start;
+      align-items: stretch; gap: 12px; padding: 24px 16px; border-top: 0; border-right: 1px solid var(--line); background: var(--surface); }
+    .side-brand { display: flex; order: -3; padding: 0 8px 8px; }
+    .fab { order: -2; width: 100%; flex: 0 0 44px; height: 44px; gap: 8px; border-radius: var(--radius-btn); font-size: 15px; font-weight: 600; box-shadow: none; }
+    .fab svg { width: 20px; height: 20px; }
+    .fab::after { content: attr(aria-label); }
+    .side-search { order: -1; display: flex; align-items: center; gap: 12px; flex: 0 0 44px; padding: 0 12px; border: 1px solid var(--line);
+      border-radius: var(--radius-btn); background: var(--bg); color: var(--ink-muted); font-size: 15px; text-align: left; cursor: pointer; }
+    .side-search kbd { margin-left: auto; font: inherit; font-size: 12px; }
+    .dock { flex: 0 0 auto; height: auto; flex-direction: column; gap: 2px; padding: 0; border-radius: 0; background: transparent; }
+    .dock-btn, .menu-item { flex: 0 0 40px; height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border: 0;
+      border-radius: var(--radius-btn); text-align: left; font-size: 15px; font-weight: 500; color: var(--ink-muted); }
+    .dock-btn svg, .side-search svg, .menu-item svg { display: block; width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+      stroke-linecap: round; stroke-linejoin: round; }
+    .dock-btn.active, .menu-item.active { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); }
+    .dock-btn.active svg, .menu-item.active svg { color: var(--accent-text); }
+    /* в архиве подсвечен «Архив», а не «Задачи» */
+    body:has(#menuArchive.active) .dock-btn.active { background: transparent; color: var(--ink-muted); }
+    body:has(#menuArchive.active) .dock-btn.active svg { color: inherit; }
+    .sidebar { top: auto; bottom: 0; width: calc(var(--side) - 1px); height: auto; z-index: 31; transform: none; visibility: visible; transition: none;
+      gap: 12px; padding: 0 16px 20px; border: 0; background: var(--surface); }
+    .sidebar .menu-head, .sidebar .menu-stats, .mobile-overlay, #menuBtn, #langBtn, #searchBtn { display: none; }
+    #menuLanguage { display: flex; }
+    #menuLanguage span { margin-left: auto; font-size: 13px; }
+    .menu-nav { gap: 2px; overflow: visible; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding-top: 12px; background: transparent; }
+    .menu-status { margin: 0; padding: 0 12px; font-size: 13px; }
+
+    /* Инструменты страницы стоят справа в строке заголовка; строка сверху остаётся, только когда есть «Назад» */
+    .topbar { position: relative; height: 0; padding: 0 40px; align-items: flex-start; background: none; }
+    .topbar-group { padding-top: 24px; }
+    .topbar:has(#backBtn:not([hidden])) { height: 68px; }
+    .topbar:has(#backBtn:not([hidden])) + .main { padding-top: 0; }
+
+    .page-switch { width: 460px; margin: 0; }
+    .day-strip { margin: 18px 0 0; padding: 0; -webkit-mask-image: none; mask-image: none; }
+    .day-chip { flex: 1 0 56px; }
+    .day-chip.wide { flex: 1 0 auto; }
 
     .day-tasks, .archive-list, .group-task-list:not([hidden]), #notesList, .all-group {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-content: start; align-items: start; }
-    .day-tasks > :only-child, .day-tasks > :not(.swipe, .task-row), .archive-list > :not(.swipe, .archive-row),
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-content: start; align-items: start; }
+    .day-tasks > :not(.swipe, .task-row), .archive-list > :not(.swipe, .archive-row),
     .group-task-list > :not(.swipe, .task-row), #notesList > :not(.swipe, .note-card), .all-group > :not(.swipe, .task-row) { grid-column: 1 / -1; }
-    #notesList:not(:has(> .empty-dashed)) { border: 0; background: transparent; gap: 12px; overflow: visible; }
-    #notesList > .swipe { border: 1.5px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
-    .day-strip { -webkit-mask-image: none; mask-image: none; }
     .folder-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 
-    #calendarView:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-      grid-template-rows: auto auto auto 1fr; column-gap: 32px; align-content: start; }
+    /* Заметки: поле ввода в одну строку (растёт по тексту), карточки с началом текста */
+    .note-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 16px; padding: 10px 10px 10px 16px; }
+    .note-composer textarea { height: 44px; max-height: 260px; padding: 11px 0; field-sizing: content; min-height: 44px; }
+    @supports (field-sizing: content) { .note-composer textarea { height: auto; } }
+    .note-composer > :not(textarea, .note-row, .sr-only) { grid-column: 1 / -1; }
+    .note-composer .note-row { flex-wrap: nowrap; }
+    .note-composer .tb-btn { border-color: transparent; background: transparent; color: var(--ink-muted); }
+    #notesList { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: stretch; }
+    #notesList:not(:has(> .empty-dashed)) { border: 0; background: transparent; gap: 12px; overflow: visible; }
+    #notesList > .swipe { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+    #notesList .swipe-track { height: 100%; }
+    #notesList .note-line { align-items: flex-start; min-height: 128px; padding: 16px 18px; }
+    #notesList .note-line-text { gap: 6px; align-self: stretch; }
+    #notesList .note-line-sub { flex: 1; flex-direction: column-reverse; justify-content: space-between; gap: 10px; white-space: normal; line-height: 1.45; }
+    #notesList .note-line-sub span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+    #notesList .note-line-sub b { font-size: 13px; }
+
+    #calendarView:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+      grid-template-rows: auto auto auto 1fr; column-gap: 40px; align-content: start; }
     #calendarView > .cal-head, #calendarView > .cal-weekdays, #calendarView > .cal-grid { grid-column: 1; }
     #calendarView > .cal-day-head { grid-column: 2; grid-row: 1; padding-top: 0; align-self: center; }
     #calendarView > .cal-day-list { grid-column: 2; grid-row: 2 / 5; padding-top: 0; }
 
-    #moneyKindView:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; align-items: start; }
+    /* Кошелёк: вкладки первой строкой, рядом с «Ещё» */
+    #moneyView:not([style*="none"]) { display: flex !important; flex-direction: column; }
+    #walletSwitch { order: -1; }
+    .money-net { margin-top: 20px; }
+    #moneyKindView:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; column-gap: 40px; align-items: start; }
     #moneyKindView > #moneyCards, #moneyKindView > #moneyRate { grid-column: 1; }
     #moneyKindView > #moneyBarsBlock { grid-column: 2; grid-row: 1 / span 2; padding-top: var(--gap-section); }
 
     /* Окна открываются панелью справа, страница под ними остаётся видна */
     .sheet { left: auto; width: 520px; border-left: 1px solid var(--line); box-shadow: -24px 0 60px var(--shadow), 0 0 0 100vmax var(--scrim); }
     .sheet-footer { left: auto; right: 0; transform: none; width: 519px; }
+    .sheet-head + .set-card { margin-top: 16px; }
   }
+  /* Узкий ноутбук: дни не помещаются целиком — край полосы тает, видно, что её можно прокрутить */
+  @media (min-width: 1000px) and (max-width: 1320px) {
+    .day-strip { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  }
+  /* Невысокое окно: статус сервера уступает место пунктам меню */
+  @media (min-width: 1000px) and (max-height: 640px) { .sidebar .menu-status { display: none; } }
   @media (hover: hover) and (pointer: fine) {
     .task-row:hover, .note-card:hover, .folder-card:hover { translate: 0 -1px; box-shadow: 0 1px 2px rgb(23 24 28 / .08), 0 14px 28px -14px rgb(23 24 28 / .28); }
-    .dock-btn:not(.active):hover { background: color-mix(in srgb, var(--ink-muted) 16%, transparent); }
+    .dock-btn:not(.active):hover, .sidebar .menu-item:not(.active):hover { background: color-mix(in srgb, var(--ink-muted) 16%, transparent); }
   }
 </style>
 </head>
@@ -1921,6 +1981,11 @@ applyTheme();
     <button class="menu-item" id="menuAdmin" hidden>
       <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
       Администрирование
+    </button>
+    <button class="menu-item" id="menuLanguage">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.500c2.400 2.300 3.500 5.200 3.500 8.500s-1.100 6.200-3.500 8.500c-2.400-2.300-3.500-5.200-3.500-8.500s1.100-6.200 3.500-8.500z"/></svg>
+      Язык
+      <span data-noi18n></span>
     </button>
     <button class="menu-item" id="menuSettings">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>
@@ -2272,11 +2337,12 @@ applyTheme();
 
 <div class="dock-wrap">
   <nav class="dock" aria-label="Разделы">
-    <button class="dock-btn active" data-page="list" aria-current="page">Задачи</button>
-    <button class="dock-btn" data-page="groups">Группы</button>
-    <button class="dock-btn" data-page="notes">Заметки</button>
-    <button class="dock-btn" data-page="money">Кошелёк</button>
+    <button class="dock-btn active" data-page="list" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>Задачи</button>
+    <button class="dock-btn" data-page="groups"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M3 19.5c.6-3.4 2.9-5 6-5s5.400 1.600 6 5M15.500 5.300a3.500 3.500 0 0 1 0 6.400M17.500 14.900c1.900.700 3.100 2.200 3.500 4.600"/></svg>Группы</button>
+    <button class="dock-btn" data-page="notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9.500 13h6M9.500 17h4"/></svg>Заметки</button>
+    <button class="dock-btn" data-page="money"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500A2.500 2.500 0 0 1 6.500 5H17v3M4 7.500V17a3 3 0 0 0 3 3h13V8H6.500"/><circle cx="16" cy="14" r="1"/></svg>Кошелёк</button>
   </nav>
+  <button class="side-search" id="sideSearch" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Поиск<kbd aria-hidden="true" data-noi18n></kbd></button>
   <button class="fab" id="fabBtn" aria-label="Добавить задачу">
     <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
   </button>
@@ -3128,6 +3194,8 @@ document.getElementById('languageClose').onclick = closeLanguage;
 document.getElementById('setLanguageVal').textContent = languageLabel();
 document.getElementById('langBtnCode').textContent = LANG.toUpperCase();
 document.getElementById('langBtn').onclick = openLanguage;
+document.querySelector('#menuLanguage span').textContent = LANG.toUpperCase();
+document.getElementById('menuLanguage').onclick = openLanguage;
 
 function renderThemeButtons() {
   const pref = themePreference();
@@ -3243,6 +3311,7 @@ function toast(msg, actionLabel, actionFn) {
 // «Назад» вместо ☰ на экране архива (раздел 5).
 function renderChips() {
   const archive = currentPage === 'list' && viewMode === 'archive';
+  document.getElementById('menuArchive').classList.toggle('active', archive);
   document.getElementById('filterDot').hidden = !(activeCategory || activePriority);
   const inGroup = currentPage === 'groups' && !!openGroupId;  // страница группы: «назад» к списку групп вместо меню
   const inFolder = currentPage === 'folder';
@@ -7958,9 +8027,13 @@ document.getElementById('filtersApply').onclick = () => {
 };
 
 // Пока открыт модальный экран или меню, страница под ним недоступна для Tab и скринридера.
+const LAPTOP = window.matchMedia('(min-width: 1000px)');
+LAPTOP.addEventListener('change', () => closeMobileMenu()); // окно растянули с открытой шторкой
 function setBackgroundInert(on) {
   document.querySelector('.app').inert = on;
   document.querySelector('.dock-wrap').inert = on;
+  // на ноутбуке нижняя часть боковой панели — тоже фон под окном; на телефоне это сама шторка
+  document.getElementById('sidebar').inert = on && LAPTOP.matches;
 }
 
 // ---------- Экран «Новая задача» и кнопка «+» ----------
@@ -9605,6 +9678,9 @@ setInterval(() => { if (tasksLoaded) loadTasks(); }, 15000);
   const brand = document.querySelector('.menu-brand').cloneNode(true);
   brand.classList.add('side-brand'); brand.setAttribute('data-noi18n', '');
   wrap.prepend(brand);
+  const search = document.getElementById('sideSearch');
+  search.querySelector('kbd').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+  search.onclick = () => document.getElementById('searchBtn').click();
   let timer;
   const stagger = ms => { document.body.classList.add('stagger'); clearTimeout(timer); timer = setTimeout(() => document.body.classList.remove('stagger'), ms); };
   stagger(1500); // список успевает прийти с сервера
